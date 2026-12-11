@@ -64,6 +64,7 @@ const DEN=[[10000,'$100'],[5000,'$50'],[2000,'$20'],[1000,'$10'],[500,'$5'],[100
 const breakdown=c=>{const o=[];for(const[v,l]of DEN){const n=Math.floor(c/v);if(n){o.push(n+' x '+l);c-=n*v}}return o};
 const avgCost=(oh,oc,q,uc)=>oh>0?Math.round((oh*oc+q*uc)/(oh+q)):uc;
 function summarize(sales){const r={n:0,rev:0,cost:0,profit:0,cats:{}};for(const s of sales){if(s.status!=='ok')continue;r.n++;r.rev+=s.total;r.cost+=s.cost;for(const i of s.items){const c=r.cats[i.cat]||(r.cats[i.cat]={rev:0,cost:0});c.rev+=i.qty*i.price;c.cost+=i.qty*i.cost}}r.profit=r.rev-r.cost;return r}
+function lossSum(moves,pfx){let t=0;for(const m of moves){if(m.qty>=0||(m.type!=='loss'&&m.type!=='adjust'))continue;if(!dayKey(new Date(m.ts)).startsWith(pfx))continue;t+=-m.qty*(m.cost!=null?m.cost:0)}return t}
 /*PURE-END*/
 
 /* ---------- database (IndexedDB, works offline) ---------- */
@@ -75,6 +76,14 @@ const save=ops=>new Promise((ok,no)=>{const st=[...new Set(ops.map(o=>o[0]))];co
 const replaceAll=d=>new Promise((ok,no)=>{const st=['products','moves','sales','days'];const t=db.transaction(st,'readwrite');st.forEach(s=>t.objectStore(s).clear());d.products.forEach(x=>t.objectStore('products').put(x));d.moves.forEach(x=>t.objectStore('moves').put(x));d.sales.forEach(x=>t.objectStore('sales').put(x));d.days.forEach(x=>t.objectStore('days').put(x));t.oncomplete=()=>ok();t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)});
 
 let P=[],M=[],SALES=[],DAYS=[],META={},STK={};
+let CURRENT_USER=null;
+const USERS=[
+ {id:'owner',name:'Owner',pin:'1111',role:'owner'},
+ {id:'w1',name:'Worker 1',pin:'2222',role:'worker'},
+ {id:'w2',name:'Worker 2',pin:'3333',role:'worker'},
+ {id:'w3',name:'Worker 3',pin:'4444',role:'worker'},
+ {id:'dev',name:'Developer',pin:'9999',role:'dev'}
+];
 let tab='sell',cat='All',q='',stkCat='All',cart=[],cashStr='',repDay=dayKey(new Date()),busy=false,askRes=null,unlockUntil=0;
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const prod=id=>P.find(p=>p.id===id);
@@ -89,7 +98,7 @@ const closeModal=()=>{$('modal').classList.remove('on');$('modal').innerHTML=''}
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>{e.style.display='none'},2800)}
 function ask(title,def,type){return new Promise(res=>{askRes=res;modal(`<h3>${title}</h3><input id="askv" type="${type||'text'}" ${type==='password'?'inputmode="numeric"':''} value="${esc(def||'')}"><div class="row"><button class="btn s" data-a="askx">Cancel</button><button class="btn" data-a="askok">OK</button></div>`);setTimeout(()=>{const e=$('askv');if(e)e.focus()},60)})}
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tt:'+s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
-async function needPin(){if(Date.now()<unlockUntil)return true;const v=await ask('Manager PIN','','password');if(v===null)return false;if(await sha(v)===META.pin){unlockUntil=Date.now()+600000;return true}toast('Wrong PIN');return false}
+async function needPin(){if(CURRENT_USER&&(CURRENT_USER.role==='owner'||CURRENT_USER.role==='dev'))return true;if(CURRENT_USER&&CURRENT_USER.role==='worker'){toast('Workers cannot do this');return false}if(Date.now()<unlockUntil)return true;const v=await ask('Manager PIN','','password');if(v===null)return false;if(await sha(v)===META.pin){unlockUntil=Date.now()+600000;return true}toast('Wrong PIN');return false}
 async function setupPin(){for(;;){const a=await ask('Create a manager PIN (4-8 digits). WRITE IT DOWN.','','password');if(a===null)continue;if(!/^\d{4,8}$/.test(a)){toast('PIN must be 4-8 digits');continue}const b=await ask('Repeat the PIN','','password');if(b===a){await setMeta('pin',await sha(a));closeModal();return}toast('PINs did not match')}}
 function applyPaper(){$('pg').textContent='@page{size:'+(META.paper==='80'?'80mm':'58mm')+' auto;margin:2mm}';document.documentElement.style.setProperty('--pw',META.paper==='80'?'72mm':'48mm')}
 
@@ -97,14 +106,15 @@ function applyPaper(){$('pg').textContent='@page{size:'+(META.paper==='80'?'80mm
 const chips=(a,cur,act)=>'<div class="chips">'+a.map(x=>`<button class="chip ${x===cur?'on':''}" data-a="${act}" data-v="${esc(x)}">${esc(x)}</button>`).join('')+'</div>';
 const sellList=()=>P.filter(p=>p.active&&(cat==='All'||p.cat===cat)&&p.name.toLowerCase().includes(q.toLowerCase()));
 const grid=l=>l.length?l.map(p=>{const o=onhand(p);return `<button class="tile ${o<=0?'out':''}" data-a="add" data-v="${p.id}"><b>${esc(p.name)}</b><small>${money(p.price)} · ${p.track?(o<=0?'OUT OF STOCK':o+' left'):'service'}</small></button>`}).join(''):'<p>No products. Open the Stock tab to add some.</p>';
-const box=(t,r)=>`<div class="card"><b>${t}</b><div class="row"><span>Sales</span><b>${r.n}</b></div><div class="row"><span>Revenue</span><b>${money(r.rev)}</b></div><div class="row"><span>Cost of goods</span><b>${money(r.cost)}</b></div><div class="row"><span>PROFIT</span><b style="color:${r.profit<0?'var(--r)':'var(--g)'}">${money(r.profit)}</b></div>${Object.keys(r.cats).sort().map(c=>`<div class="row"><small>${esc(c)}</small><small>${money(r.cats[c].rev)} (profit ${money(r.cats[c].rev-r.cats[c].cost)})</small></div>`).join('')}</div>`;
+const lossRow=m=>{const p=prod(m.pid);const no=!m.why;return `<div class="card" style="border-color:${no?'var(--r)':'#e5e0f5'}"><div class="row"><b>${esc(p?p.name:'?')} x${-m.qty}</b><b style="color:var(--r)">-${money(-m.qty*(m.cost||0))}</b></div><small>${new Date(m.ts).toLocaleString()}<br>Reason: ${esc(m.reason||'NONE')}${m.why?'<br>What happened: '+esc(m.why):''}${m.who?'<br>Staff: '+esc(m.who):''}</small>${no?'<div class="low">NO EXPLANATION RECORDED - ask the staff to explain.</div>':''}</div>`};
+const box=(t,r,l)=>`<div class="card"><b>${t}</b><div class="row"><span>Sales</span><b>${r.n}</b></div><div class="row"><span>Revenue</span><b>${money(r.rev)}</b></div><div class="row"><span>Cost of goods</span><b>${money(r.cost)}</b></div><div class="row"><span>Gross profit</span><b>${money(r.profit)}</b></div><div class="row"><span>Stock losses</span><b style="color:var(--r)">-${money(l)}</b></div><div class="row"><span>NET PROFIT</span><b style="color:${r.profit-l<0?'var(--r)':'var(--g)'}">${money(r.profit-l)}</b></div>${Object.keys(r.cats).sort().map(c=>`<div class="row"><small>${esc(c)}</small><small>${money(r.cats[c].rev)} (profit ${money(r.cats[c].rev-r.cats[c].cost)})</small></div>`).join('')}</div>`;
 const views={
 sell(){return chips(['All',...CATS],cat,'cat')+`<input id="q" placeholder="Search product" value="${esc(q)}"><div class="grid" id="grid">${grid(sellList())}</div>`},
-stock(){const l=P.filter(p=>stkCat==='All'||p.cat===stkCat);return chips(['All',...CATS],stkCat,'scat')+'<div class="col"><button class="btn" data-a="newp">+ New product</button></div>'+(l.map(p=>{const o=STK[p.id]||0;const low=p.track&&o<=p.low;return `<div class="card"><div class="row"><b>${esc(p.name)}${p.active?'':' (hidden)'}</b><span class="${low?'low':''}">${p.track?o+' in stock'+(low?' ⚠':''):'service'}</span></div><small>${esc(p.cat)} · Price ${money(p.price)} · Cost ${money(p.cost)}${p.track?' · Value '+money(Math.max(o,0)*p.cost):''}</small><div class="row" style="margin-top:8px">${p.track?`<button class="btn s" data-a="sin" data-v="${p.id}">+ Stock in</button><button class="btn s" data-a="count" data-v="${p.id}">Count</button>`:''}<button class="btn s" data-a="editp" data-v="${p.id}">Edit</button></div></div>`}).join('')||'<p>No products yet.</p>')},
+stock(){const l=P.filter(p=>stkCat==='All'||p.cat===stkCat);return chips(['All',...CATS],stkCat,'scat')+'<div class="col"><button class="btn" data-a="newp">+ New product</button></div>'+(l.map(p=>{const o=STK[p.id]||0;const low=p.track&&o<=p.low;return `<div class="card"><div class="row"><b>${esc(p.name)}${p.active?'':' (hidden)'}</b><span class="${low?'low':''}">${p.track?o+' in stock'+(low?' ⚠':''):'service'}</span></div><small>${esc(p.cat)} · Price ${money(p.price)} · Cost ${money(p.cost)}${p.track?' · Value '+money(Math.max(o,0)*p.cost):''}</small><div class="row" style="margin-top:8px;flex-wrap:wrap">${p.track?`<button class="btn s" data-a="sin" data-v="${p.id}">+ Stock in</button><button class="btn s" data-a="count" data-v="${p.id}">Count</button><button class="btn s" data-a="wo" data-v="${p.id}">Write-off</button>`:''}<button class="btn s" data-a="editp" data-v="${p.id}">Edit</button></div></div>`}).join('')||'<p>No products yet.</p>')},
 rep(){const d=repDay,mo=d.slice(0,7);const D=summarize(SALES.filter(s=>s.day===d)),Mo=summarize(SALES.filter(s=>s.day.startsWith(mo)));const dl=SALES.filter(s=>s.day===d).sort((a,b)=>b.ts-a.ts);const sv=P.reduce((s,p)=>p.track?s+Math.max(STK[p.id]||0,0)*p.cost:s,0);const low=P.filter(p=>p.track&&p.active&&(STK[p.id]||0)<=p.low);
-return `<input type="date" id="rd" value="${d}">`+box('Day '+d,D)+box('Month '+mo,Mo)+`<div class="card"><div class="row"><b>Stock value (at cost)</b><b>${money(sv)}</b></div></div>`+(low.length?`<div class="card"><b class="low">Low stock</b><br>${low.map(p=>esc(p.name)+' ('+(STK[p.id]||0)+')').join(', ')}</div>`:'')+`<h3>Sales on ${d}</h3>`+(dl.map(s=>`<div class="card"><div class="row"><b>${s.id}</b><span class="${s.status==='void'?'low':''}">${s.status==='void'?'VOID ':''}${money(s.total)}</span></div><small>${new Date(s.ts).toLocaleTimeString()} · ${s.items.map(i=>i.qty+' x '+esc(i.name)).join(', ')}</small><div class="row" style="margin-top:8px"><button class="btn s" data-a="view" data-v="${s.id}">Receipt</button>${s.status==='ok'?`<button class="btn s" data-a="void" data-v="${s.id}">Void</button>`:''}</div></div>`).join('')||'<p>No sales on this day.</p>')},
+const isL=m=>m.qty<0&&(m.type==='loss'||m.type==='adjust');const ld=M.filter(m=>isL(m)&&dayKey(new Date(m.ts))===d),lm=M.filter(m=>isL(m)&&dayKey(new Date(m.ts)).startsWith(mo));return `<input type="date" id="rd" value="${d}">`+box('Day '+d,D,lossSum(M,d))+box('Month '+mo,Mo,lossSum(M,mo))+`<div class="card"><div class="row"><b>Stock value (at cost)</b><b>${money(sv)}</b></div></div>`+(low.length?`<div class="card"><b class="low">Low stock</b><br>${low.map(p=>esc(p.name)+' ('+(STK[p.id]||0)+')').join(', ')}</div>`:'')+(ld.length?`<h3>Losses on ${d}</h3>`+ld.map(lossRow).join(''):'')+(lm.length?`<details class="card"><summary><b>All losses this month (${lm.length})</b></summary><br>${lm.map(lossRow).join('')}</details>`:'')+`<h3>Sales on ${d}</h3>`+(dl.map(s=>`<div class="card"><div class="row"><b>${s.id}</b><span class="${s.status==='void'?'low':''}">${s.status==='void'?'VOID ':''}${money(s.total)}</span></div><small>${new Date(s.ts).toLocaleTimeString()} · ${s.items.map(i=>i.qty+' x '+esc(i.name)).join(', ')}</small><div class="row" style="margin-top:8px"><button class="btn s" data-a="view" data-v="${s.id}">Receipt</button>${s.status==='ok'?`<button class="btn s" data-a="void" data-v="${s.id}">Void</button>`:''}</div></div>`).join('')||'<p>No sales on this day.</p>')},
 more(){return `<div class="card"><b>TAN TECIE</b> — ${SHOP.loc}<br><small>${CATS.join(' | ')}</small></div><div class="card"><label>Receipt paper size</label><select id="paper"><option value="58" ${META.paper!=='80'?'selected':''}>58mm</option><option value="80" ${META.paper==='80'?'selected':''}>80mm</option></select></div><div class="col"><button class="btn g" data-a="endday">End Day (summary + backup)</button><button class="btn s" data-a="backup">Download backup now</button><button class="btn s" data-a="restorebtn">Restore from backup file</button><button class="btn s" data-a="chpin">Change PIN</button></div><input type="file" id="rf" accept=".json,application/json" style="display:none"><div class="card"><small>Last backup: ${META.lastBackup?new Date(META.lastBackup).toLocaleString():'never'}<br>Cloud sync: not set up yet (Phase 2)<br>Protected storage: ${META.persist?'yes':'not granted'}<br>Version 1.0</small></div>`}};
-function render(){$('app').innerHTML=`<header><b>TAN TECIE</b><span>${SHOP.loc} · ${navigator.onLine?'Online':'Offline'}</span></header><div class="wrap">${views[tab]()}</div><div class="cartbar" id="cb"></div><nav>${[['sell','Sell'],['stock','Stock'],['rep','Reports'],['more','More']].map(([k,l])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')}</nav>`;if(tab==='sell')updCart()}
+function render(){$('app').innerHTML=`<header><b>TAN TECIE</b><span>${SHOP.loc} · ${navigator.onLine?'Online':'Offline'}</span></header><div class="wrap">${views[tab]()}</div><div class="cartbar" id="cb"></div><nav>${(CURRENT_USER&&CURRENT_USER.role==='worker'?[['sell','Sell']]:[['sell','Sell'],['stock','Stock'],['rep','Reports'],['more','More']]).map(([k,l])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')}</nav>`;if(tab==='sell')updCart()}
 
 /* ---------- cart & checkout ---------- */
 const cartLines=()=>cart.map(c=>({p:prod(c.pid),qty:c.qty})).filter(x=>x.p);
@@ -120,12 +130,12 @@ if(c-t>20000&&!confirm('Change is '+money(c-t)+'. Is this correct?'))return;
 busy=true;try{const now=new Date(),day=dayKey(now),dev=META.dev;const seq=SALES.filter(s=>s.day===day&&s.dev===dev).length+1;
 const items=L.map(x=>({pid:x.p.id,name:x.p.name,cat:x.p.cat,qty:x.qty,price:x.p.price,cost:x.p.cost,trk:x.p.track}));
 const cost=items.reduce((s,i)=>s+i.qty*i.cost,0);
-const sale={id:'TT-'+day.slice(2).replace(/-/g,'')+'-'+dev+'-'+pad3(seq),ts:now.getTime(),day,items,total:t,cost,cash:c,change:c-t,status:'ok',dev};
+const sale={staff:CURRENT_USER?CURRENT_USER.name:'',id:'TT-'+day.slice(2).replace(/-/g,'')+'-'+dev+'-'+pad3(seq),ts:now.getTime(),day,items,total:t,cost,cash:c,change:c-t,status:'ok',dev};
 const mv=L.filter(x=>x.p.track).map(x=>({id:uid(),pid:x.p.id,qty:-x.qty,type:'sale',ref:sale.id,ts:sale.ts}));
 try{await save([['sales',sale],...mv.map(m=>['moves',m])])}catch(e){toast('SAVE FAILED - sale NOT recorded. Try again.');return}
 SALES.push(sale);mv.forEach(m=>{M.push(m);STK[m.pid]=(STK[m.pid]||0)+m.qty});cart=[];cashStr='';render();showReceipt(sale)}finally{busy=false}}
 function rcptHTML(s){const d=new Date(s.ts);const dt=pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
-let h=`<div class="c"><b style="font-size:18px">${SHOP.name}</b><br>${SHOP.loc}<br>Beauty &amp; Wellness | Cake Shop</div><hr><div class="rr"><span>Receipt</span><span>${s.id}</span></div><div class="rr"><span>Date</span><span>${dt}</span></div>${s.status==='void'?'<div class="c"><b>*** VOID ***</b></div>':''}<hr>`;
+let h=`<div class="c"><b style="font-size:18px">${SHOP.name}</b><br>${SHOP.loc}<br>Beauty &amp; Wellness | Cake Shop</div><hr><div class="rr"><span>Receipt</span><span>${s.id}</span></div><div class="rr"><span>Date</span><span>${dt}</span></div><div class="rr"><span>Served by</span><span>${esc(s.staff||'')}</span></div>${s.status==='void'?'<div class="c"><b>*** VOID ***</b></div>':''}<hr>`;
 for(const c of [...new Set(s.items.map(i=>i.cat))]){h+=`<b>${esc(c.toUpperCase())}</b>`;for(const i of s.items.filter(x=>x.cat===c))h+=`<div>${esc(i.name)}</div><div class="rr"><span>${i.qty} x ${money(i.price)}</span><span>${money(i.qty*i.price)}</span></div>`}
 return h+`<hr><div class="rr"><b>TOTAL</b><b>${money(s.total)}</b></div><div class="rr"><span>Cash (USD)</span><span>${money(s.cash)}</span></div><div class="rr"><span>Change</span><span>${money(s.change)}</span></div><hr><div class="c">Thank you for shopping<br>at ${SHOP.name}, ${SHOP.loc}</div>`}
 function showReceipt(s){modal(`<div id="rcpt">${rcptHTML(s)}</div><div class="row noprint" style="margin-top:12px"><button class="btn s" data-a="close">Close</button><button class="btn" data-a="print">Print</button></div>`)}
@@ -146,8 +156,11 @@ const np={...p,cost:avgCost(Math.max(STK[id]||0,0),p.cost,n,uc)};const m={id:uid
 try{await save([['products',np],['moves',m]])}catch(e){return toast('SAVE FAILED')}
 P[P.findIndex(x=>x.id===id)]=np;M.push(m);STK[id]=(STK[id]||0)+n;closeModal();render();toast('Stock added')}
 function count(id){const p=prod(id);modal(`<h3>Stock count: ${esc(p.name)}</h3><p>System says ${STK[id]||0}</p><label>Actual number counted</label><input id="s_n" inputmode="numeric"><div class="row"><button class="btn s" data-a="close">Cancel</button><button class="btn" data-a="countok" data-v="${id}">Adjust</button></div>`)}
-async function countok(id){const n=int($('s_n').value);if(n===null)return toast('Enter the counted number');const d=n-(STK[id]||0);if(d===0){closeModal();return}if(!confirm('Adjust stock by '+(d>0?'+':'')+d+'?'))return;
-const m={id:uid(),pid:id,qty:d,type:'adjust',ts:Date.now()};try{await save([['moves',m]])}catch(e){return toast('SAVE FAILED')}M.push(m);STK[id]=n;closeModal();render();toast('Stock adjusted')}
+async function countok(id){const n=int($('s_n').value);if(n===null)return toast('Enter the counted number');const d=n-(STK[id]||0);if(d===0){closeModal();return}if(!confirm('Adjust stock by '+(d>0?'+':'')+d+'?'+(d<0?' This will be recorded as an UNEXPLAINED LOSS of '+money(-d*prod(id).cost)+'. If you know the reason, use Write-off instead.':'')))return;
+const m={id:uid(),pid:id,qty:d,type:'adjust',reason:'Shortage found at stock count',cost:prod(id).cost,ts:Date.now()};try{await save([['moves',m]])}catch(e){return toast('SAVE FAILED')}M.push(m);STK[id]=n;closeModal();render();toast('Stock adjusted')}
+
+function wo(id){const p=prod(id);modal(`<h3>Write-off: ${esc(p.name)}</h3><p>In stock now: ${STK[id]||0}. Cost ${money(p.cost)} each.</p><label>Quantity to remove</label><input id="w_q" inputmode="numeric"><label>Reason</label><select id="w_r"><option value="">-- choose a reason --</option><option>Breakage</option><option>Expired / spoiled</option><option>Missing / stolen</option><option>Used in the shop</option><option>Other</option></select><label>What happened? (required)</label><input id="w_d" placeholder="e.g. dropped while serving a customer"><label>Staff name (who was on duty / responsible)</label><input id="w_s"><div class="row"><button class="btn s" data-a="close">Cancel</button><button class="btn r" data-a="wook" data-v="${id}">Remove stock</button></div>`)}
+async function wook(id){const p=prod(id),n=int($('w_q').value),r=$('w_r').value,d=$('w_d').value.trim(),s=$('w_s').value.trim();if(!n)return toast('Enter a quantity');if(n>(STK[id]||0))return toast('Only '+(STK[id]||0)+' in stock');if(!r)return toast('Choose a reason');if(d.length<5)return toast('Explain what happened (required)');if(s.length<2)return toast('Enter the staff name');if(!confirm('Remove '+n+' x '+p.name+' ('+r+')? Loss: '+money(n*p.cost)))return;const m={id:uid(),pid:id,qty:-n,type:'loss',reason:r,why:d,who:s,cost:p.cost,ts:Date.now()};try{await save([['moves',m]])}catch(e){return toast('SAVE FAILED')}M.push(m);STK[id]=(STK[id]||0)-n;closeModal();render();toast('Stock removed and recorded as a loss')}
 
 /* ---------- void, end day, backup ---------- */
 async function voidSale(id){const s=SALES.find(x=>x.id===id);if(!s||s.status!=='ok')return;if(!await needPin())return;if(!confirm('Void '+id+' for '+money(s.total)+'?'))return;
@@ -156,9 +169,9 @@ const v={...s,status:'void',voidTs:Date.now(),voidReason:r.trim()};const mv=s.it
 try{await save([['sales',v],...mv.map(m=>['moves',m])])}catch(e){return toast('SAVE FAILED')}
 SALES[SALES.findIndex(x=>x.id===id)]=v;mv.forEach(m=>{M.push(m);STK[m.pid]=(STK[m.pid]||0)+m.qty});closeModal();render();toast('Sale voided')}
 async function backup(){const data={app:'tantecie',v:1,ts:Date.now(),products:P,moves:M,sales:SALES,days:DAYS};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const n=new Date();a.download='tantecie-backup-'+dayKey(n)+'-'+pad(n.getHours())+pad(n.getMinutes())+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);await setMeta('lastBackup',Date.now())}
-async function endday(){if(!confirm('End the day and save a backup?'))return;const d=dayKey(new Date());const r=summarize(SALES.filter(s=>s.day===d));const rec={day:d,closedTs:Date.now(),n:r.n,rev:r.rev,cost:r.cost,profit:r.profit};
+async function endday(){if(!confirm('End the day and save a backup?'))return;const d=dayKey(new Date());const r=summarize(SALES.filter(s=>s.day===d));const rec={day:d,closedTs:Date.now(),n:r.n,rev:r.rev,cost:r.cost,profit:r.profit,loss:lossSum(M,d),net:r.profit-lossSum(M,d)};
 await save([['days',rec]]);DAYS=DAYS.filter(x=>x.day!==d).concat(rec);await backup();
-modal(`<h3>Day closed: ${d}</h3><div class="card">Sales: <b>${r.n}</b><br>Cash from sales today: <b>${money(r.rev)}</b>${Object.keys(r.cats).sort().map(c=>`<br><small>${esc(c)}: ${money(r.cats[c].rev)}</small>`).join('')}</div><p>A backup file was saved to your phone (Downloads). Cloud upload will be automatic once Phase 2 is set up.</p><button class="btn" style="width:100%" data-a="close">OK</button>`);render()}
+modal(`<h3>Day closed: ${d}</h3><div class="card">Sales: <b>${r.n}</b><br>Cash from sales today: <b>${money(r.rev)}</b>${Date.now()<unlockUntil?`<br>Net profit today: <b>${money(rec.net)}</b>`:''}${Object.keys(r.cats).sort().map(c=>`<br><small>${esc(c)}: ${money(r.cats[c].rev)}</small>`).join('')}</div><p>A backup file was saved to your phone (Downloads). Cloud upload will be automatic once Phase 2 is set up.</p><button class="btn" style="width:100%" data-a="close">OK</button>`);render()}
 async function restore(f){if(!await needPin())return;let d;try{d=JSON.parse(await f.text())}catch(e){return toast('Not a valid backup file')}
 if(d.app!=='tantecie'||!Array.isArray(d.products)||!Array.isArray(d.moves)||!Array.isArray(d.sales)||!Array.isArray(d.days))return toast('Not a TAN TECIE backup');
 if(!confirm('This REPLACES everything on this phone with the backup ('+d.sales.length+' sales). Continue?'))return;
@@ -167,7 +180,7 @@ async function chpin(){if(!await needPin())return;const a=await ask('New PIN (4-
 
 /* ---------- events ---------- */
 const act={
-tab:async v=>{if((v==='stock'||v==='rep')&&!await needPin())return;closeModal();tab=v;render()},
+tab:async v=>{if(CURRENT_USER&&CURRENT_USER.role==='worker'&&v!=='sell'){toast('Workers can only Sell');return}if((v==='stock'||v==='rep')&&!await needPin())return;closeModal();tab=v;render()},
 cat:v=>{cat=v;render()},scat:v=>{stkCat=v;render()},
 add:id=>{const p=prod(id);if(!p)return;const c=cart.find(x=>x.pid===id);const n=(c?c.qty:0)+1;if(n>onhand(p))return toast('Not enough stock');if(c)c.qty=n;else cart.push({pid:id,qty:1});updCart()},
 checkout,close:closeModal,
@@ -177,7 +190,7 @@ clear:()=>{cart=[];cashStr='';updCart();closeModal()},
 cashadd:v=>{v=+v;if(v<0)cashStr='';else if(v===0)cashStr=cents2s(cartTotal());else{const c=cashStr===''?0:toCents(cashStr);cashStr=cents2s((c===null?0:c)+v)}$('cash').value=cashStr;calc()},
 pay,print:()=>window.print(),
 newp:async()=>{if(await needPin())pform()},editp:async id=>{if(await needPin())pform(prod(id))},savep,
-sin,sinok,count,countok,
+sin,sinok,count,countok,wo,wook,
 view:id=>{const s=SALES.find(x=>x.id===id);if(s)showReceipt(s)},void:voidSale,
 endday,backup,chpin,restorebtn:()=>$('rf').click(),
 askok:()=>{const v=$('askv').value;closeModal();if(askRes)askRes(v)},
@@ -187,8 +200,20 @@ document.addEventListener('input',e=>{const t=e.target;if(t.id==='q'){q=t.value;
 document.addEventListener('change',e=>{const t=e.target;if(t.id==='rd'&&t.value){repDay=t.value;render()}else if(t.id==='paper'){setMeta('paper',t.value);applyPaper()}else if(t.id==='rf'&&t.files[0]){restore(t.files[0]);t.value=''}});
 window.addEventListener('online',render);window.addEventListener('offline',render);
 
+function showLogin(){
+  const opts = USERS.map(u=>`<button class="btn s" style="width:100%;margin-bottom:8px" data-a="loginas" data-v="${u.id}">${esc(u.name)} - ${u.role}</button>`).join('');
+  $('app').innerHTML=`<header><b>TAN TECIE</b><span>${SHOP.loc}</span></header><div class="wrap"><div class="card"><h3>Who is using this phone?</h3>${opts}<small>Tap your name, then enter your PIN</small></div></div>`;
+}
+async function doLogin(id){
+  const u = USERS.find(x=>x.id===id);
+  const v = await ask('PIN for '+u.name,'','password');
+  if(v===null){showLogin();return}
+  if(v===u.pin){CURRENT_USER=u;unlockUntil=0;tab='sell';render();toast('Welcome '+u.name)}
+  else{toast('Wrong PIN');showLogin()}
+}
+act.loginas = doLogin;
 /* ---------- start ---------- */
-(async()=>{try{await open();await load();if(!META.dev)await setMeta('dev',uid().slice(-3).toUpperCase());applyPaper();render();
+(async()=>{try{await open();await load();if(!META.dev)await setMeta('dev',uid().slice(-3).toUpperCase());applyPaper();showLogin();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 if(!META.pin)await setupPin();
 if(navigator.storage&&navigator.storage.persist){try{await setMeta('persist',await navigator.storage.persist())}catch(e){}}
