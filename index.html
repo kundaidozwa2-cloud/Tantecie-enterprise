@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TAN TECIE</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#7c3aed">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style id="pg"></style>
+<style>
+:root{--p:#7c3aed;--bg:#f5f3ff;--t:#1f1b2e;--g:#16a34a;--r:#dc2626;--pw:48mm}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+label{display:block;margin-top:4px}
+body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--t);padding-bottom:130px}
+header{background:var(--p);color:#fff;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
+header b{font-size:18px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd;z-index:6}
+nav button{flex:1;padding:13px 4px;border:0;background:none;font-size:15px;color:#444}
+nav button.on{color:var(--p);font-weight:700;border-top:3px solid var(--p)}
+.wrap{padding:10px}
+.chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px}
+.chips.w{flex-wrap:wrap}
+.chip{padding:9px 13px;border-radius:20px;border:1px solid var(--p);background:#fff;white-space:nowrap;font-size:14px;color:var(--p)}
+.chip.on{background:var(--p);color:#fff}
+input,select{width:100%;padding:11px;border:1px solid #bbb;border-radius:8px;font-size:16px;margin:4px 0 8px;background:#fff;color:var(--t)}
+input[type=checkbox]{width:auto;margin-right:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{background:#fff;border-radius:10px;padding:10px;border:1px solid #e5e0f5;text-align:left;font-size:15px;color:var(--t)}
+.tile small{display:block;color:#666;margin-top:3px}
+.tile.out{opacity:.45}
+.btn{padding:12px;border:0;border-radius:10px;background:var(--p);color:#fff;font-size:16px;font-weight:600}
+.btn.s{background:#e9e3fb;color:var(--p)}.btn.g{background:var(--g)}.btn.r{background:var(--r)}
+.btn:disabled{opacity:.4}
+.col .btn{width:100%;margin-bottom:8px}
+.card{background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;border:1px solid #e5e0f5}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.cartbar{position:fixed;left:0;right:0;bottom:50px;padding:8px;z-index:5}
+.cartbar:empty{display:none}
+.modal{position:fixed;inset:0;background:#0008;display:none;z-index:20;overflow:auto}
+.modal.on{display:block}
+.sheet{background:#fff;margin:16px auto;max-width:480px;border-radius:12px;padding:14px;width:calc(100% - 24px)}
+.low{color:var(--r);font-weight:700}
+.big{font-size:28px;font-weight:800}
+#toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:8px;z-index:30;display:none;max-width:90%}
+#rcpt{font-family:monospace;font-size:13px;color:#000;max-width:300px;margin:auto}
+#rcpt .rr{display:flex;justify-content:space-between;gap:6px}
+#rcpt hr{border:0;border-top:1px dashed #000}
+#rcpt .c{text-align:center}
+@media print{#app,.noprint{display:none!important}body{background:#fff;padding:0}.modal{position:static;background:none;display:block}.sheet{margin:0;padding:0;max-width:none;width:auto}#rcpt{max-width:none;width:var(--pw);margin:0}}
+</style></head><body>
+<div id="app"></div><div id="modal" class="modal"></div><div id="toast"></div>
+<script>
+'use strict';
+const SHOP={name:'TAN TECIE',loc:'MUREHWA'};
+const CATS=['Beauty & Wellness','Cake Shop'];
+/*PURE-START*/
+const pad=n=>String(n).padStart(2,'0');
+const pad3=n=>String(n).padStart(3,'0');
+const dayKey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const toCents=s=>{s=String(s).trim().replace(/^\$/,'').replace(',','.');if(!/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(s))return null;const p=s.split('.');return parseInt(p[0]||'0',10)*100+parseInt(((p[1]||'')+'00').slice(0,2),10)};
+const int=s=>/^\d+$/.test(String(s).trim())?parseInt(s,10):null;
+const cents2s=c=>Math.floor(Math.abs(c)/100)+'.'+pad(Math.abs(c)%100);
+const money=c=>(c<0?'-':'')+'$'+cents2s(c);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DEN=[[10000,'$100'],[5000,'$50'],[2000,'$20'],[1000,'$10'],[500,'$5'],[100,'$1'],[50,'50c'],[25,'25c'],[10,'10c'],[5,'5c'],[1,'1c']];
+const breakdown=c=>{const o=[];for(const[v,l]of DEN){const n=Math.floor(c/v);if(n){o.push(n+' x '+l);c-=n*v}}return o};
+const avgCost=(oh,oc,q,uc)=>oh>0?Math.round((oh*oc+q*uc)/(oh+q)):uc;
+function summarize(sales){const r={n:0,rev:0,cost:0,profit:0,cats:{}};for(const s of sales){if(s.status!=='ok')continue;r.n++;r.rev+=s.total;r.cost+=s.cost;for(const i of s.items){const c=r.cats[i.cat]||(r.cats[i.cat]={rev:0,cost:0});c.rev+=i.qty*i.price;c.cost+=i.qty*i.cost}}r.profit=r.rev-r.cost;return r}
+/*PURE-END*/
+
+/* ---------- database (IndexedDB, works offline) ---------- */
+const NAMES=['products','moves','sales','days','meta'];
+let db;
+const open=()=>new Promise((ok,no)=>{const r=indexedDB.open('tantecie',1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('products',{keyPath:'id'});d.createObjectStore('moves',{keyPath:'id'});d.createObjectStore('sales',{keyPath:'id'});d.createObjectStore('days',{keyPath:'day'});d.createObjectStore('meta',{keyPath:'k'})};r.onsuccess=()=>{db=r.result;ok()};r.onerror=()=>no(r.error)});
+const getAll=s=>new Promise((ok,no)=>{const q=db.transaction(s).objectStore(s).getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+const save=ops=>new Promise((ok,no)=>{const st=[...new Set(ops.map(o=>o[0]))];const t=db.transaction(st,'readwrite');for(const[s,v]of ops)t.objectStore(s).put(v);t.oncomplete=()=>ok();t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)});
+const replaceAll=d=>new Promise((ok,no)=>{const st=['products','moves','sales','days'];const t=db.transaction(st,'readwrite');st.forEach(s=>t.objectStore(s).clear());d.products.forEach(x=>t.objectStore('products').put(x));d.moves.forEach(x=>t.objectStore('moves').put(x));d.sales.forEach(x=>t.objectStore('sales').put(x));d.days.forEach(x=>t.objectStore('days').put(x));t.oncomplete=()=>ok();t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)});
+
+let P=[],M=[],SALES=[],DAYS=[],META={},STK={};
+let tab='sell',cat='All',q='',stkCat='All',cart=[],cashStr='',repDay=dayKey(new Date()),busy=false,askRes=null,unlockUntil=0;
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const prod=id=>P.find(p=>p.id===id);
+const onhand=p=>p.track?(STK[p.id]||0):Infinity;
+async function load(){[P,M,SALES,DAYS]=await Promise.all(['products','moves','sales','days'].map(getAll));const m=await getAll('meta');META={};m.forEach(x=>META[x.k]=x.v);STK={};M.forEach(x=>{STK[x.pid]=(STK[x.pid]||0)+x.qty})}
+const setMeta=(k,v)=>{META[k]=v;return save([['meta',{k,v}]])};
+
+/* ---------- ui helpers ---------- */
+const $=id=>document.getElementById(id);
+const modal=h=>{$('modal').innerHTML='<div class="sheet">'+h+'</div>';$('modal').classList.add('on')};
+const closeModal=()=>{$('modal').classList.remove('on');$('modal').innerHTML=''};
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>{e.style.display='none'},2800)}
+function ask(title,def,type){return new Promise(res=>{askRes=res;modal(`<h3>${title}</h3><input id="askv" type="${type||'text'}" ${type==='password'?'inputmode="numeric"':''} value="${esc(def||'')}"><div class="row"><button class="btn s" data-a="askx">Cancel</button><button class="btn" data-a="askok">OK</button></div>`);setTimeout(()=>{const e=$('askv');if(e)e.focus()},60)})}
+const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tt:'+s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+async function needPin(){if(Date.now()<unlockUntil)return true;const v=await ask('Manager PIN','','password');if(v===null)return false;if(await sha(v)===META.pin){unlockUntil=Date.now()+600000;return true}toast('Wrong PIN');return false}
+async function setupPin(){for(;;){const a=await ask('Create a manager PIN (4-8 digits). WRITE IT DOWN.','','password');if(a===null)continue;if(!/^\d{4,8}$/.test(a)){toast('PIN must be 4-8 digits');continue}const b=await ask('Repeat the PIN','','password');if(b===a){await setMeta('pin',await sha(a));closeModal();return}toast('PINs did not match')}}
+function applyPaper(){$('pg').textContent='@page{size:'+(META.paper==='80'?'80mm':'58mm')+' auto;margin:2mm}';document.documentElement.style.setProperty('--pw',META.paper==='80'?'72mm':'48mm')}
+
+/* ---------- views ---------- */
+const chips=(a,cur,act)=>'<div class="chips">'+a.map(x=>`<button class="chip ${x===cur?'on':''}" data-a="${act}" data-v="${esc(x)}">${esc(x)}</button>`).join('')+'</div>';
+const sellList=()=>P.filter(p=>p.active&&(cat==='All'||p.cat===cat)&&p.name.toLowerCase().includes(q.toLowerCase()));
+const grid=l=>l.length?l.map(p=>{const o=onhand(p);return `<button class="tile ${o<=0?'out':''}" data-a="add" data-v="${p.id}"><b>${esc(p.name)}</b><small>${money(p.price)} · ${p.track?(o<=0?'OUT OF STOCK':o+' left'):'service'}</small></button>`}).join(''):'<p>No products. Open the Stock tab to add some.</p>';
+const box=(t,r)=>`<div class="card"><b>${t}</b><div class="row"><span>Sales</span><b>${r.n}</b></div><div class="row"><span>Revenue</span><b>${money(r.rev)}</b></div><div class="row"><span>Cost of goods</span><b>${money(r.cost)}</b></div><div class="row"><span>PROFIT</span><b style="color:${r.profit<0?'var(--r)':'var(--g)'}">${money(r.profit)}</b></div>${Object.keys(r.cats).sort().map(c=>`<div class="row"><small>${esc(c)}</small><small>${money(r.cats[c].rev)} (profit ${money(r.cats[c].rev-r.cats[c].cost)})</small></div>`).join('')}</div>`;
+const views={
+sell(){return chips(['All',...CATS],cat,'cat')+`<input id="q" placeholder="Search product" value="${esc(q)}"><div class="grid" id="grid">${grid(sellList())}</div>`},
+stock(){const l=P.filter(p=>stkCat==='All'||p.cat===stkCat);return chips(['All',...CATS],stkCat,'scat')+'<div class="col"><button class="btn" data-a="newp">+ New product</button></div>'+(l.map(p=>{const o=STK[p.id]||0;const low=p.track&&o<=p.low;return `<div class="card"><div class="row"><b>${esc(p.name)}${p.active?'':' (hidden)'}</b><span class="${low?'low':''}">${p.track?o+' in stock'+(low?' ⚠':''):'service'}</span></div><small>${esc(p.cat)} · Price ${money(p.price)} · Cost ${money(p.cost)}${p.track?' · Value '+money(Math.max(o,0)*p.cost):''}</small><div class="row" style="margin-top:8px">${p.track?`<button class="btn s" data-a="sin" data-v="${p.id}">+ Stock in</button><button class="btn s" data-a="count" data-v="${p.id}">Count</button>`:''}<button class="btn s" data-a="editp" data-v="${p.id}">Edit</button></div></div>`}).join('')||'<p>No products yet.</p>')},
+rep(){const d=repDay,mo=d.slice(0,7);const D=summarize(SALES.filter(s=>s.day===d)),Mo=summarize(SALES.filter(s=>s.day.startsWith(mo)));const dl=SALES.filter(s=>s.day===d).sort((a,b)=>b.ts-a.ts);const sv=P.reduce((s,p)=>p.track?s+Math.max(STK[p.id]||0,0)*p.cost:s,0);const low=P.filter(p=>p.track&&p.active&&(STK[p.id]||0)<=p.low);
+return `<input type="date" id="rd" value="${d}">`+box('Day '+d,D)+box('Month '+mo,Mo)+`<div class="card"><div class="row"><b>Stock value (at cost)</b><b>${money(sv)}</b></div></div>`+(low.length?`<div class="card"><b class="low">Low stock</b><br>${low.map(p=>esc(p.name)+' ('+(STK[p.id]||0)+')').join(', ')}</div>`:'')+`<h3>Sales on ${d}</h3>`+(dl.map(s=>`<div class="card"><div class="row"><b>${s.id}</b><span class="${s.status==='void'?'low':''}">${s.status==='void'?'VOID ':''}${money(s.total)}</span></div><small>${new Date(s.ts).toLocaleTimeString()} · ${s.items.map(i=>i.qty+' x '+esc(i.name)).join(', ')}</small><div class="row" style="margin-top:8px"><button class="btn s" data-a="view" data-v="${s.id}">Receipt</button>${s.status==='ok'?`<button class="btn s" data-a="void" data-v="${s.id}">Void</button>`:''}</div></div>`).join('')||'<p>No sales on this day.</p>')},
+more(){return `<div class="card"><b>TAN TECIE</b> — ${SHOP.loc}<br><small>${CATS.join(' | ')}</small></div><div class="card"><label>Receipt paper size</label><select id="paper"><option value="58" ${META.paper!=='80'?'selected':''}>58mm</option><option value="80" ${META.paper==='80'?'selected':''}>80mm</option></select></div><div class="col"><button class="btn g" data-a="endday">End Day (summary + backup)</button><button class="btn s" data-a="backup">Download backup now</button><button class="btn s" data-a="restorebtn">Restore from backup file</button><button class="btn s" data-a="chpin">Change PIN</button></div><input type="file" id="rf" accept=".json,application/json" style="display:none"><div class="card"><small>Last backup: ${META.lastBackup?new Date(META.lastBackup).toLocaleString():'never'}<br>Cloud sync: not set up yet (Phase 2)<br>Protected storage: ${META.persist?'yes':'not granted'}<br>Version 1.0</small></div>`}};
+function render(){$('app').innerHTML=`<header><b>TAN TECIE</b><span>${SHOP.loc} · ${navigator.onLine?'Online':'Offline'}</span></header><div class="wrap">${views[tab]()}</div><div class="cartbar" id="cb"></div><nav>${[['sell','Sell'],['stock','Stock'],['rep','Reports'],['more','More']].map(([k,l])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')}</nav>`;if(tab==='sell')updCart()}
+
+/* ---------- cart & checkout ---------- */
+const cartLines=()=>cart.map(c=>({p:prod(c.pid),qty:c.qty})).filter(x=>x.p);
+const cartTotal=()=>cartLines().reduce((s,x)=>s+x.qty*x.p.price,0);
+function updCart(){const e=$('cb');if(!e)return;const n=cart.reduce((s,c)=>s+c.qty,0);e.innerHTML=cart.length?`<button class="btn g" style="width:100%" data-a="checkout">Checkout · ${n} item${n>1?'s':''} · ${money(cartTotal())}</button>`:''}
+function checkout(){const L=cartLines();if(!L.length){closeModal();return}const t=cartTotal();
+modal(`<h3>Checkout</h3>`+L.map(x=>`<div class="card row"><span>${esc(x.p.name)}<br><small>${money(x.p.price)} each</small></span><span><button class="btn s" data-a="dec" data-v="${x.p.id}">−</button> <b>${x.qty}</b> <button class="btn s" data-a="inc" data-v="${x.p.id}">+</button></span><b>${money(x.qty*x.p.price)}</b></div>`).join('')+
+`<div class="row"><span>TOTAL</span><span class="big">${money(t)}</span></div><label>Cash received (USD)</label><input id="cash" inputmode="decimal" placeholder="0.00" value="${esc(cashStr)}"><div class="chips w">${[['Exact',0],['+$1',100],['+$5',500],['+$10',1000],['+$20',2000],['+$50',5000],['+$100',10000],['+50c',50],['+25c',25],['+10c',10],['+5c',5],['+1c',1],['Reset',-1]].map(([l,v])=>`<button class="chip" data-a="cashadd" data-v="${v}">${l}</button>`).join('')}</div><div id="chg"></div><div class="row"><button class="btn s" data-a="close">Back</button><button class="btn r" data-a="clear">Clear</button><button class="btn g" id="pay" data-a="pay">Complete sale</button></div>`);calc()}
+function calc(){const t=cartTotal(),e=$('chg'),b=$('pay');if(!e||!b)return;const c=cashStr===''?0:toCents(cashStr);if(c===null){e.innerHTML='<p class="low">Enter a valid amount, e.g. 5.50</p>';b.disabled=true;return}if(c<t){e.innerHTML=`<p class="low">${c===0?'Enter cash received':'Short by '+money(t-c)}</p>`;b.disabled=true;return}const ch=c-t;e.innerHTML=`<div class="card"><div>Change to give</div><div class="big">${money(ch)}</div><small>${breakdown(ch).join(' + ')||'No change'}</small></div>`;b.disabled=false}
+async function pay(){if(busy)return;const L=cartLines(),t=cartTotal(),c=cashStr===''?0:toCents(cashStr);if(!L.length||c===null||c<t)return;
+for(const x of L){if(x.qty>onhand(x.p)){toast('Stock changed for '+x.p.name);return}}
+if(c-t>20000&&!confirm('Change is '+money(c-t)+'. Is this correct?'))return;
+busy=true;try{const now=new Date(),day=dayKey(now),dev=META.dev;const seq=SALES.filter(s=>s.day===day&&s.dev===dev).length+1;
+const items=L.map(x=>({pid:x.p.id,name:x.p.name,cat:x.p.cat,qty:x.qty,price:x.p.price,cost:x.p.cost,trk:x.p.track}));
+const cost=items.reduce((s,i)=>s+i.qty*i.cost,0);
+const sale={id:'TT-'+day.slice(2).replace(/-/g,'')+'-'+dev+'-'+pad3(seq),ts:now.getTime(),day,items,total:t,cost,cash:c,change:c-t,status:'ok',dev};
+const mv=L.filter(x=>x.p.track).map(x=>({id:uid(),pid:x.p.id,qty:-x.qty,type:'sale',ref:sale.id,ts:sale.ts}));
+try{await save([['sales',sale],...mv.map(m=>['moves',m])])}catch(e){toast('SAVE FAILED - sale NOT recorded. Try again.');return}
+SALES.push(sale);mv.forEach(m=>{M.push(m);STK[m.pid]=(STK[m.pid]||0)+m.qty});cart=[];cashStr='';render();showReceipt(sale)}finally{busy=false}}
+function rcptHTML(s){const d=new Date(s.ts);const dt=pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
+let h=`<div class="c"><b style="font-size:18px">${SHOP.name}</b><br>${SHOP.loc}<br>Beauty &amp; Wellness | Cake Shop</div><hr><div class="rr"><span>Receipt</span><span>${s.id}</span></div><div class="rr"><span>Date</span><span>${dt}</span></div>${s.status==='void'?'<div class="c"><b>*** VOID ***</b></div>':''}<hr>`;
+for(const c of [...new Set(s.items.map(i=>i.cat))]){h+=`<b>${esc(c.toUpperCase())}</b>`;for(const i of s.items.filter(x=>x.cat===c))h+=`<div>${esc(i.name)}</div><div class="rr"><span>${i.qty} x ${money(i.price)}</span><span>${money(i.qty*i.price)}</span></div>`}
+return h+`<hr><div class="rr"><b>TOTAL</b><b>${money(s.total)}</b></div><div class="rr"><span>Cash (USD)</span><span>${money(s.cash)}</span></div><div class="rr"><span>Change</span><span>${money(s.change)}</span></div><hr><div class="c">Thank you for shopping<br>at ${SHOP.name}, ${SHOP.loc}</div>`}
+function showReceipt(s){modal(`<div id="rcpt">${rcptHTML(s)}</div><div class="row noprint" style="margin-top:12px"><button class="btn s" data-a="close">Close</button><button class="btn" data-a="print">Print</button></div>`)}
+
+/* ---------- products & stock ---------- */
+function pform(p){p=p||{name:'',cat:CATS[0],price:0,cost:0,track:true,low:3,active:true};
+modal(`<h3>${p.id?'Edit':'New'} product</h3><label>Name</label><input id="f_name" value="${esc(p.name)}"><label>Category</label><select id="f_cat">${CATS.map(c=>`<option ${c===p.cat?'selected':''}>${esc(c)}</option>`).join('')}</select><label>Selling price (USD)</label><input id="f_price" inputmode="decimal" value="${p.id?cents2s(p.price):''}"><label>Cost price (USD)</label><input id="f_cost" inputmode="decimal" value="${p.id?cents2s(p.cost):''}"><label><input type="checkbox" id="f_track" ${p.track?'checked':''}>Track stock (untick for services)</label><label>Low-stock warning at</label><input id="f_low" inputmode="numeric" value="${p.low}">${p.id?`<label><input type="checkbox" id="f_act" ${p.active?'checked':''}>Show in Sell screen</label>`:`<label>Opening stock quantity</label><input id="f_open" inputmode="numeric" value="0">`}<div class="row"><button class="btn s" data-a="close">Cancel</button><button class="btn" data-a="savep" data-v="${p.id||''}">Save</button></div>`)}
+async function savep(id){const name=$('f_name').value.trim(),c=$('f_cat').value,price=toCents($('f_price').value),cost=toCents($('f_cost').value||'0'),track=$('f_track').checked,low=int($('f_low').value);
+if(!name)return toast('Name required');if(price===null||price<=0)return toast('Enter a valid selling price');if(cost===null)return toast('Enter a valid cost price');if(low===null)return toast('Low-stock level must be a whole number');
+if(P.some(p=>p.id!==id&&p.cat===c&&p.name.toLowerCase()===name.toLowerCase()))return toast('That product already exists');
+if(price<cost&&!confirm('Selling price is BELOW cost. Continue?'))return;
+let np,mv=[];if(id){np={...prod(id),name,cat:c,price,cost,track,low,active:$('f_act').checked}}else{const o=int($('f_open').value||'0');if(o===null)return toast('Opening stock must be a whole number');np={id:uid(),name,cat:c,price,cost,track,low,active:true};if(track&&o>0)mv.push({id:uid(),pid:np.id,qty:o,type:'in',cost,ts:Date.now()})}
+try{await save([['products',np],...mv.map(m=>['moves',m])])}catch(e){return toast('SAVE FAILED')}
+if(id)P[P.findIndex(p=>p.id===id)]=np;else P.push(np);mv.forEach(m=>{M.push(m);STK[m.pid]=(STK[m.pid]||0)+m.qty});closeModal();render();toast('Saved')}
+function sin(id){const p=prod(id);modal(`<h3>Stock in: ${esc(p.name)}</h3><p>Now ${STK[id]||0} in stock, average cost ${money(p.cost)}</p><label>Quantity received</label><input id="s_q" inputmode="numeric"><label>Cost per item (USD)</label><input id="s_c" inputmode="decimal" value="${cents2s(p.cost)}"><div class="row"><button class="btn s" data-a="close">Cancel</button><button class="btn" data-a="sinok" data-v="${id}">Add stock</button></div>`)}
+async function sinok(id){const p=prod(id),n=int($('s_q').value),uc=toCents($('s_c').value);if(!n||uc===null)return toast('Enter quantity and cost');
+const np={...p,cost:avgCost(Math.max(STK[id]||0,0),p.cost,n,uc)};const m={id:uid(),pid:id,qty:n,type:'in',cost:uc,ts:Date.now()};
+try{await save([['products',np],['moves',m]])}catch(e){return toast('SAVE FAILED')}
+P[P.findIndex(x=>x.id===id)]=np;M.push(m);STK[id]=(STK[id]||0)+n;closeModal();render();toast('Stock added')}
+function count(id){const p=prod(id);modal(`<h3>Stock count: ${esc(p.name)}</h3><p>System says ${STK[id]||0}</p><label>Actual number counted</label><input id="s_n" inputmode="numeric"><div class="row"><button class="btn s" data-a="close">Cancel</button><button class="btn" data-a="countok" data-v="${id}">Adjust</button></div>`)}
+async function countok(id){const n=int($('s_n').value);if(n===null)return toast('Enter the counted number');const d=n-(STK[id]||0);if(d===0){closeModal();return}if(!confirm('Adjust stock by '+(d>0?'+':'')+d+'?'))return;
+const m={id:uid(),pid:id,qty:d,type:'adjust',ts:Date.now()};try{await save([['moves',m]])}catch(e){return toast('SAVE FAILED')}M.push(m);STK[id]=n;closeModal();render();toast('Stock adjusted')}
+
+/* ---------- void, end day, backup ---------- */
+async function voidSale(id){const s=SALES.find(x=>x.id===id);if(!s||s.status!=='ok')return;if(!await needPin())return;if(!confirm('Void '+id+' for '+money(s.total)+'?'))return;
+const r=await ask('Reason for void','');if(r===null)return;if(!r.trim()){toast('Reason required');return}
+const v={...s,status:'void',voidTs:Date.now(),voidReason:r.trim()};const mv=s.items.filter(i=>i.trk).map(i=>({id:uid(),pid:i.pid,qty:i.qty,type:'void',ref:s.id,ts:Date.now()}));
+try{await save([['sales',v],...mv.map(m=>['moves',m])])}catch(e){return toast('SAVE FAILED')}
+SALES[SALES.findIndex(x=>x.id===id)]=v;mv.forEach(m=>{M.push(m);STK[m.pid]=(STK[m.pid]||0)+m.qty});closeModal();render();toast('Sale voided')}
+async function backup(){const data={app:'tantecie',v:1,ts:Date.now(),products:P,moves:M,sales:SALES,days:DAYS};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const n=new Date();a.download='tantecie-backup-'+dayKey(n)+'-'+pad(n.getHours())+pad(n.getMinutes())+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);await setMeta('lastBackup',Date.now())}
+async function endday(){if(!confirm('End the day and save a backup?'))return;const d=dayKey(new Date());const r=summarize(SALES.filter(s=>s.day===d));const rec={day:d,closedTs:Date.now(),n:r.n,rev:r.rev,cost:r.cost,profit:r.profit};
+await save([['days',rec]]);DAYS=DAYS.filter(x=>x.day!==d).concat(rec);await backup();
+modal(`<h3>Day closed: ${d}</h3><div class="card">Sales: <b>${r.n}</b><br>Cash from sales today: <b>${money(r.rev)}</b>${Object.keys(r.cats).sort().map(c=>`<br><small>${esc(c)}: ${money(r.cats[c].rev)}</small>`).join('')}</div><p>A backup file was saved to your phone (Downloads). Cloud upload will be automatic once Phase 2 is set up.</p><button class="btn" style="width:100%" data-a="close">OK</button>`);render()}
+async function restore(f){if(!await needPin())return;let d;try{d=JSON.parse(await f.text())}catch(e){return toast('Not a valid backup file')}
+if(d.app!=='tantecie'||!Array.isArray(d.products)||!Array.isArray(d.moves)||!Array.isArray(d.sales)||!Array.isArray(d.days))return toast('Not a TAN TECIE backup');
+if(!confirm('This REPLACES everything on this phone with the backup ('+d.sales.length+' sales). Continue?'))return;
+try{await replaceAll(d)}catch(e){return toast('Restore failed, nothing was changed')}await load();render();toast('Restored')}
+async function chpin(){if(!await needPin())return;const a=await ask('New PIN (4-8 digits)','','password');if(a===null)return;if(!/^\d{4,8}$/.test(a))return toast('PIN must be 4-8 digits');const b=await ask('Repeat the new PIN','','password');if(b!==a)return toast('PINs did not match');await setMeta('pin',await sha(a));closeModal();toast('PIN changed')}
+
+/* ---------- events ---------- */
+const act={
+tab:async v=>{if((v==='stock'||v==='rep')&&!await needPin())return;closeModal();tab=v;render()},
+cat:v=>{cat=v;render()},scat:v=>{stkCat=v;render()},
+add:id=>{const p=prod(id);if(!p)return;const c=cart.find(x=>x.pid===id);const n=(c?c.qty:0)+1;if(n>onhand(p))return toast('Not enough stock');if(c)c.qty=n;else cart.push({pid:id,qty:1});updCart()},
+checkout,close:closeModal,
+inc:id=>{const p=prod(id),c=cart.find(x=>x.pid===id);if(!c)return;if(c.qty+1>onhand(p))return toast('Not enough stock');c.qty++;updCart();checkout()},
+dec:id=>{const c=cart.find(x=>x.pid===id);if(!c)return;c.qty--;if(c.qty<=0)cart=cart.filter(x=>x!==c);updCart();checkout()},
+clear:()=>{cart=[];cashStr='';updCart();closeModal()},
+cashadd:v=>{v=+v;if(v<0)cashStr='';else if(v===0)cashStr=cents2s(cartTotal());else{const c=cashStr===''?0:toCents(cashStr);cashStr=cents2s((c===null?0:c)+v)}$('cash').value=cashStr;calc()},
+pay,print:()=>window.print(),
+newp:async()=>{if(await needPin())pform()},editp:async id=>{if(await needPin())pform(prod(id))},savep,
+sin,sinok,count,countok,
+view:id=>{const s=SALES.find(x=>x.id===id);if(s)showReceipt(s)},void:voidSale,
+endday,backup,chpin,restorebtn:()=>$('rf').click(),
+askok:()=>{const v=$('askv').value;closeModal();if(askRes)askRes(v)},
+askx:()=>{closeModal();if(askRes)askRes(null)}};
+document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(!el)return;const f=act[el.dataset.a];if(!f)return;Promise.resolve().then(()=>f(el.dataset.v,el)).catch(err=>toast('Error: '+err.message))});
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='q'){q=t.value;$('grid').innerHTML=grid(sellList())}else if(t.id==='cash'){cashStr=t.value.replace(/\s/g,'');calc()}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='rd'&&t.value){repDay=t.value;render()}else if(t.id==='paper'){setMeta('paper',t.value);applyPaper()}else if(t.id==='rf'&&t.files[0]){restore(t.files[0]);t.value=''}});
+window.addEventListener('online',render);window.addEventListener('offline',render);
+
+/* ---------- start ---------- */
+(async()=>{try{await open();await load();if(!META.dev)await setMeta('dev',uid().slice(-3).toUpperCase());applyPaper();render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(!META.pin)await setupPin();
+if(navigator.storage&&navigator.storage.persist){try{await setMeta('persist',await navigator.storage.persist())}catch(e){}}
+}catch(e){document.body.innerHTML='<h2>Startup error</h2><p>'+esc(e.message)+'</p>'}})();
+</script></body></html>
