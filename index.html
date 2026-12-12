@@ -99,7 +99,7 @@ async function syncSaleToCloud(sale){
 }
 setInterval(flushSaleQueue,30000);
 window.addEventListener("online",flushSaleQueue);
-window.addEventListener("load",()=>{if(location.search.includes("testqueue")){qSave(SALE_QUEUE_KEY,[{shop:"TEST"}]);}updateQueueBadge();flushSaleQueue()});
+window.addEventListener("load",()=>{updateQueueBadge();flushSaleQueue()});
 
 'use strict';
 const SHOP={name:'TAN TECIE',loc:'MUREHWA'};
