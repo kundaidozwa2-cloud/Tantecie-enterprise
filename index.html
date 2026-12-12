@@ -50,7 +50,7 @@ input[type=checkbox]{width:auto;margin-right:8px}
 <script>
 const SUPABASE_URL="https://zsjquvenqapkagmglgdr.supabase.co";
 const SUPABASE_KEY="sb_publishable__5SRDfdW9v7lfKY7qBu4zA_mg5DyRgp";
-const SALE_QUEUE_KEY="tt_sale_queue",SALE_FAILED_KEY="tt_sale_failed";
+const PRODUCT_QUEUE_KEY="tt_product_queue", SALE_QUEUE_KEY="tt_sale_queue",SALE_FAILED_KEY="tt_sale_failed";
 let SALE_FLUSHING=false;
 function qLoad(k){try{return JSON.parse(localStorage.getItem(k)||"[]")}catch(e){return []}}
 function qSave(k,a){try{localStorage.setItem(k,JSON.stringify(a))}catch(e){console.log("queue save failed",e)}}
@@ -88,13 +88,8 @@ async function flushSaleQueue(){
   }finally{SALE_FLUSHING=false;updateQueueBadge()}
 }
 
-async function syncProductToCloud(np){
-  try{
-    const shop = (typeof SHOP!=='undefined' ? SHOP.loc : 'MUREHWA');
-    const stock = (typeof STK!=='undefined' && STK[np.id]!=null ? STK[np.id] : 0);
-    const body = {id:np.id, shop_code:shop, product_name:np.name, category:np.cat, price_cents:np.price, cost_cents:np.cost, track_stock:sed -n '200,260p' index.htmlnp.track, low_level:np.low, is_active:sed -n '200,260p' index.htmlnp.active, stock_qty:stock, updated_at:Date.now()};    await fetch(SUPABASE_URL+"/rest/v1/products?on_conflict=id", {method:"POST", headers:{"apikey":SUPABASE_KEY,"Authorization":"Bearer "+SUPABASE_KEY,"Content-Type":"application/json","Prefer":"resolution=merge-duplicates,return=minimal"}, body:JSON.stringify(body)});
-  }catch(e){console.log("product sync failed",e)}
-}
+async function flushProductQueue(){ while(true){ const q=qLoad(PRODUCT_QUEUE_KEY); if(!q.length) break; try{ const res=await fetch(SUPABASE_URL+"/rest/v1/products?on_conflict=id", {method:"POST", headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+SUPABASE_KEY,"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=minimal"}, body:JSON.stringify(q[0])}); if(!res.ok) break; const c=qLoad(PRODUCT_QUEUE_KEY); c.shift(); qSave(PRODUCT_QUEUE_KEY,c);}catch(e){ break; } } }
+async function syncProductToCloud(np){ try{ const shop=(typeof SHOP!=='undefined'?SHOP.loc:'MUREHWA'); const stock=(typeof STK!=='undefined'&&STK[np.id]!=null?STK[np.id]:0); const body={id:np.id,shop_code:shop,product_name:np.name,category:np.cat,price_cents:np.price,cost_cents:np.cost,track_stock:!!np.track,low_level:np.low,is_active:!!np.active,stock_qty:stock,updated_at:Date.now()}; const q=qLoad(PRODUCT_QUEUE_KEY); q.push(body); qSave(PRODUCT_QUEUE_KEY,q); flushProductQueue(); }catch(e){console.log('product queue failed',e)} }
 async function syncSaleToCloud(sale){
 
   try{
@@ -107,8 +102,8 @@ async function syncSaleToCloud(sale){
     flushSaleQueue();
   }catch(e){console.log("Queue error, sale still saved locally",e)}
 }
-setInterval(flushSaleQueue,30000);
-window.addEventListener("online",flushSaleQueue);
+setInterval(()=>{flushSaleQueue();flushProductQueue();},30000);
+window.addEventListener("online",()=>{flushSaleQueue();flushProductQueue();});
 window.addEventListener("load",()=>{updateQueueBadge();flushSaleQueue()});
 
 'use strict';
