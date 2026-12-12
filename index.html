@@ -48,6 +48,59 @@ input[type=checkbox]{width:auto;margin-right:8px}
 </style></head><body>
 <div id="app"></div><div id="modal" class="modal"></div><div id="toast"></div>
 <script>
+const SUPABASE_URL="https://zsjquvenqapkagmglgdr.supabase.co";
+const SUPABASE_KEY="sb_publishable__5SRDfdW9v7lfKY7qBu4zA_mg5DyRgp";
+const SALE_QUEUE_KEY="tt_sale_queue",SALE_FAILED_KEY="tt_sale_failed";
+let SALE_FLUSHING=false;
+function qLoad(k){try{return JSON.parse(localStorage.getItem(k)||"[]")}catch(e){return []}}
+function qSave(k,a){try{localStorage.setItem(k,JSON.stringify(a))}catch(e){console.log("queue save failed",e)}}
+function updateQueueBadge(){
+  const n=qLoad(SALE_QUEUE_KEY).length;
+  let b=document.getElementById("tt-queue-badge");
+  if(!n){if(b)b.remove();return}
+  if(!b){if(!document.body)return;b=document.createElement("div");b.id="tt-queue-badge";b.style.cssText="position:fixed;left:8px;top:60px;z-index:99999;background:#b45309;color:#fff;padding:6px 10px;border-radius:14px;font:600 12px sans-serif";document.body.appendChild(b)}
+  b.textContent="\u23F3 "+n+" sale"+(n>1?"s":"")+" waiting to sync";
+}
+async function flushSaleQueue(){
+  if(SALE_FLUSHING)return;
+  SALE_FLUSHING=true;
+  try{
+    while(true){
+      const q=qLoad(SALE_QUEUE_KEY);
+      if(!q.length)break;
+      let res;
+      try{
+        res=await fetch(SUPABASE_URL+"/rest/v1/sales",{
+          method:"POST",
+          headers:{"apikey":SUPABASE_KEY,"Authorization":"Bearer "+SUPABASE_KEY,"Content-Type":"application/json","Prefer":"return=minimal"},
+          body:JSON.stringify(q[0])
+        });
+      }catch(e){break}
+      if(res.ok){
+        const c=qLoad(SALE_QUEUE_KEY);c.shift();qSave(SALE_QUEUE_KEY,c);
+        console.log("Cloud synced");
+      }else if(res.status>=400&&res.status<500&&res.status!==408&&res.status!==429){
+        const c=qLoad(SALE_QUEUE_KEY),bad=c.shift();qSave(SALE_QUEUE_KEY,c);
+        const f=qLoad(SALE_FAILED_KEY);f.push(bad);qSave(SALE_FAILED_KEY,f);
+        console.log("Sale rejected by cloud, moved to failed list",res.status);
+      }else break;
+    }
+  }finally{SALE_FLUSHING=false;updateQueueBadge()}
+}
+async function syncSaleToCloud(sale){
+  try{
+    const items=sale.items.map(i=>i.qty+' x '+i.name).join(', ');
+    const q=qLoad(SALE_QUEUE_KEY);
+    q.push({shop:"Murehwa",item:items,qty:sale.items.reduce((s,i)=>s+i.qty,0),total:sale.total});
+    qSave(SALE_QUEUE_KEY,q);
+    updateQueueBadge();
+    flushSaleQueue();
+  }catch(e){console.log("Queue error, sale still saved locally",e)}
+}
+setInterval(flushSaleQueue,30000);
+window.addEventListener("online",flushSaleQueue);
+window.addEventListener("load",()=>{updateQueueBadge();flushSaleQueue()});
+
 'use strict';
 const SHOP={name:'TAN TECIE',loc:'MUREHWA'};
 const CATS=['Beauty & Wellness','Cake Shop'];
@@ -133,7 +186,7 @@ const cost=items.reduce((s,i)=>s+i.qty*i.cost,0);
 const sale={staff:CURRENT_USER?CURRENT_USER.name:'',id:'TT-'+day.slice(2).replace(/-/g,'')+'-'+dev+'-'+pad3(seq),ts:now.getTime(),day,items,total:t,cost,cash:c,change:c-t,status:'ok',dev};
 const mv=L.filter(x=>x.p.track).map(x=>({id:uid(),pid:x.p.id,qty:-x.qty,type:'sale',ref:sale.id,ts:sale.ts}));
 try{await save([['sales',sale],...mv.map(m=>['moves',m])])}catch(e){toast('SAVE FAILED - sale NOT recorded. Try again.');return}
-SALES.push(sale);mv.forEach(m=>{M.push(m);STK[m.pid]=(STK[m.pid]||0)+m.qty});cart=[];cashStr='';render();showReceipt(sale)}finally{busy=false}}
+SALES.push(sale); syncSaleToCloud(sale);mv.forEach(m=>{M.push(m);STK[m.pid]=(STK[m.pid]||0)+m.qty});cart=[];cashStr='';render();showReceipt(sale)}finally{busy=false}}
 function rcptHTML(s){const d=new Date(s.ts);const dt=pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
 let h=`<div class="c"><b style="font-size:18px">${SHOP.name}</b><br>${SHOP.loc}<br>Beauty &amp; Wellness | Cake Shop</div><hr><div class="rr"><span>Receipt</span><span>${s.id}</span></div><div class="rr"><span>Date</span><span>${dt}</span></div><div class="rr"><span>Served by</span><span>${esc(s.staff||'')}</span></div>${s.status==='void'?'<div class="c"><b>*** VOID ***</b></div>':''}<hr>`;
 for(const c of [...new Set(s.items.map(i=>i.cat))]){h+=`<b>${esc(c.toUpperCase())}</b>`;for(const i of s.items.filter(x=>x.cat===c))h+=`<div>${esc(i.name)}</div><div class="rr"><span>${i.qty} x ${money(i.price)}</span><span>${money(i.qty*i.price)}</span></div>`}
