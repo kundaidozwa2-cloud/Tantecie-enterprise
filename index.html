@@ -105,7 +105,7 @@ async function syncSaleToCloud(sale){
 }
 setInterval(()=>{flushSaleQueue();flushProductQueue();},30000);
 window.addEventListener("online",()=>{flushSaleQueue();flushProductQueue();});
-window.addEventListener("load",()=>{updateQueueBadge();flushSaleQueue();flushProductQueue(); if(location.search.includes("syncall")){ setTimeout(syncAllProductsToCloud, 2000); }});
+window.addEventListener("load",()=>{updateQueueBadge();flushSaleQueue();flushProductQueue(); if(location.search.includes("syncall")){ setTimeout(syncAllProductsToCloud, 2000); } if(!localStorage.getItem("tt_synced_all_v1")){ localStorage.setItem("tt_synced_all_v1","1"); setTimeout(syncAllProductsToCloud, 3000); }});
 
 'use strict';
 const SHOP={name:'TAN TECIE',loc:'MUREHWA'};
