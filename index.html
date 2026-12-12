@@ -93,6 +93,7 @@ async function syncSaleToCloud(sale){
     const q=qLoad(SALE_QUEUE_KEY);
     q.push({shop:"Murehwa",item:items,qty:sale.items.reduce((s,i)=>s+i.qty,0),total:sale.total});
     qSave(SALE_QUEUE_KEY,q);
+    toast("QUEUED: "+q.length+" waiting");
     updateQueueBadge();
     flushSaleQueue();
   }catch(e){console.log("Queue error, sale still saved locally",e)}
