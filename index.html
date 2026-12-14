@@ -70,7 +70,9 @@ async function flushSaleQueue(){
       if(!q.length)break;
       let res;
       try{
-        res=await fetch(SUPABASE_URL+"/rest/v1/sales",{
+        res = q[0] && q[0].status==='void'
+      ? await fetch(SUPABASE_URL+"/rest/v1/sales?sale_id=eq."+encodeURIComponent(q[0].sale_id),{method:"PATCH",headers:{"apikey":SUPABASE_KEY,"Authorization":"Bearer "+SUPABASE_KEY,"Content-Type":"application/json","Prefer":"return=minimal"},body:JSON.stringify({status:"void",total:0})})
+      : await fetch(SUPABASE_URL+"/rest/v1/sales",{
           method:"POST",
           headers:{"apikey":SUPABASE_KEY,"Authorization":"Bearer "+SUPABASE_KEY,"Content-Type":"application/json","Prefer":"return=minimal"},
           body:JSON.stringify(q[0])
@@ -363,7 +365,7 @@ async function voidSale(id){const s=SALES.find(x=>x.id===id);if(!s||s.status!=='
 const r=await ask('Reason for void','');if(r===null)return;if(!r.trim()){toast('Reason required');return}
 const v={...s,status:'void',voidTs:Date.now(),voidReason:r.trim()};const mv=s.items.filter(i=>i.trk).map(i=>({id:uid(),pid:i.pid,qty:i.qty,type:'void',ref:s.id,ts:Date.now()}));
 try{await save([['sales',v],...mv.map(m=>['moves',m])])}catch(e){return toast('SAVE FAILED')}
-SALES[SALES.findIndex(x=>x.id===id)]=v;mv.forEach(m=>{M.push(m);STK[m.pid]=(STK[m.pid]||0)+m.qty});closeModal();render();toast('Sale voided')}
+SALES[SALES.findIndex(x=>x.id===id)]=v;mv.forEach(m=>{M.push(m);STK[m.pid]=(STK[m.pid]||0)+m.qty});closeModal();render();try{ const _q=qLoad(SALE_QUEUE_KEY); _q.push({sale_id:v.id, status:'void', void_reason:v.voidReason||'', void_ts:v.voidTs, total:0, shop:'Murehwa', day:v.day}); qSave(SALE_QUEUE_KEY,_q); flushSaleQueue(); }catch(e){} toast('Sale voided - phone + cloud')}
 async function backup(){const data={app:'tantecie',v:1,ts:Date.now(),products:P,moves:M,sales:SALES,days:DAYS};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const n=new Date();a.download='tantecie-backup-'+dayKey(n)+'-'+pad(n.getHours())+pad(n.getMinutes())+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);await setMeta('lastBackup',Date.now())}
 async function endday(){ const _isDev=CURRENT_USER&&CURRENT_USER.role==='dev'; const _h=harareNow(); const _hk=_h.getFullYear()+'-'+String(_h.getMonth()+1).padStart(2,'0')+'-'+String(_h.getDate()).padStart(2,'0'); if(!_isDev && localStorage.getItem('ENDDAY_SENT_'+_hk)==='1'){ return alert('Report already sent today ('+_hk+'). Only 1 End Day per day.'); } if(!confirm('End the day and save a backup?'))return; if(!_isDev){ try{ localStorage.setItem('ENDDAY_SENT_'+_hk,'1'); }catch(e){} } const _waWin=window.open('','_blank'); setTimeout(()=>autoSendOwnerReport(_waWin), 300);const d=dayKey(new Date());const r=summarize(SALES.filter(s=>s.day===d));const rec={day:d,closedTs:Date.now(),n:r.n,rev:r.rev,cost:r.cost,profit:r.profit,loss:lossSum(M,d),net:r.profit-lossSum(M,d)};
 await save([['days',rec]]);DAYS=DAYS.filter(x=>x.day!==d).concat(rec);await backup();
