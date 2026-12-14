@@ -1,14 +1,14 @@
 # TAN TECIE ENTERPRISE - POS System
 Live: https://kundaidozwa2-cloud.github.io/Tantecie-enterprise/index.html?v=123
 Repo: https://github.com/kundaidozwa2-cloud/Tantecie-enterprise
-Stack: HTML + JS + IndexedDB (local) + Supabase (cloud) + 【entity-GitHub¦canonical_name=GitHub】 Pages (hosting)
+Stack: HTML + JS + IndexedDB (local) + Supabase (cloud) + GitHub Pages (hosting)
 Status: LIVE - Cleaned 14 Dec 2026 - Ready for real shop handover
 
 ## What It Does
 - Sales (Cash / EcoCash / Bank) with cart, change calc
 - Stock: Add product, Opening stock, Low-stock warning, Edit stock, Stock-in
 - Expenses, Breakages, Transfers
-- Reports: End Day, Weekly, Monthly - with 【entity-WhatsApp¦canonical_name=WhatsApp】 share
+- Reports: End Day, Weekly, Monthly - with WhatsApp share
 - Void sale (PATCH to cloud, not delete)
 - Backup: Downloads file + auto cloud sync
 - Roles: Owner (PIN full) / Worker (PIN limited)
@@ -50,7 +50,7 @@ SELECT 'sales', COUNT(*) FROM sales UNION ALL SELECT 'products', COUNT(*) FROM p
 
 ## Daily Flow For Owner
 1. Open app, Sell
-2. End Day: More > End Day > Check totals > Share to 【entity-WhatsApp¦canonical_name=WhatsApp】 (Owner)
+2. End Day: More > End Day > Check totals > Share to WhatsApp (Owner)
 3. Backup auto-saves to Downloads + cloud
 
 ## Future Improvements / TODO
@@ -60,7 +60,7 @@ SELECT 'sales', COUNT(*) FROM sales UNION ALL SELECT 'products', COUNT(*) FROM p
 - [ ] Customer credit / debt tracker
 - [ ] Staff attendance + salary
 - [ ] Dashboard charts (sales by day / product)
-- [ ] Low-stock 【entity-WhatsApp¦canonical_name=WhatsApp】 alert to Owner
+- [ ] Low-stock WhatsApp alert to Owner
 - [ ] Export to Excel / PDF for accountant
 - [ ] Change PIN from inside app
 - [ ] Backup restore from file
