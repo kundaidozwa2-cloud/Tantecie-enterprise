@@ -112,6 +112,78 @@ async function cloudPost(table, body){
     return res.ok;
   }catch(e){ alert(table+" offline, saved? "+e.message); return false; }
 }
+
+const OWNER_NAME="Shelline Kawisi";
+const OWNER_WA="263782905213";
+function harareNow(){ return new Date(new Date().toLocaleString("en-US",{timeZone:"Africa/Harare"})); }
+function fmtC(c){ return "$"+(c/100).toFixed(2); }
+function startISO(d){ const x=new Date(d); x.setHours(0,0,0,0); return x.toISOString(); }
+async function cloudFetch(table, fromISO, toISO){
+  try{
+    const url=SUPABASE_URL+"/rest/v1/"+table+"?shop_code=eq."+SHOP.loc+"&created_at=gte."+encodeURIComponent(fromISO)+"&created_at=lte."+encodeURIComponent(toISO)+"&select=*";
+    const r=await fetch(url,{headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+SUPABASE_KEY}});
+    if(!r.ok) return [];
+    return await r.json();
+  }catch(e){ return []; }
+}
+async function addBreakagePrompt(){
+  const item=prompt("Breakage - which item? e.g. Bread");
+  if(!item) return;
+  const q=prompt("How many broken? e.g. 2")||"1";
+  const cost=prompt("Cost lost in $ e.g. 1.50")||"0";
+  const cents=toCents(cost);
+  if(cents==null) return alert("Bad cost");
+  const reason=prompt("Reason? e.g. Fell / Expired / Damaged")||"";
+  const now=Date.now();
+  await cloudPost("breakages",{id:"BRK-"+now, shop_code:SHOP.loc, item:item, qty:parseInt(q)||1, cost_cents:cents, reason:reason, created_at:now, updated_at:now});
+}
+async function sendOwnerReport(){
+  const nowH=harareNow();
+  const day=nowH.getDay();
+  if(day===0) return alert("Sunday - Shop Closed. No report today.");
+  const dateStr=nowH.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"});
+  const todayISO=startISO(nowH);
+  const endISO=new Date(nowH); endISO.setHours(23,59,59,999);
+  const endISOStr=endISO.toISOString();
+  const monday=new Date(nowH); const diff=(day+6)%7; monday.setDate(nowH.getDate()-diff);
+  const weekISO=startISO(monday);
+  const monthStart=new Date(nowH.getFullYear(), nowH.getMonth(), 1);
+  const monthISO=startISO(monthStart);
+  const lastDay=new Date(nowH.getFullYear(), nowH.getMonth()+1, 0).getDate();
+  const isSat=day===6;
+  const isMonthEnd=nowH.getDate()===lastDay;
+  alert("Building report... fetching from cloud");
+  const sDay=await cloudFetch("sales", todayISO, endISOStr);
+  const eDay=await cloudFetch("expenses", todayISO, endISOStr);
+  const bDay=await cloudFetch("breakages", todayISO, endISOStr);
+  const sWeek=isSat ? await cloudFetch("sales", weekISO, endISOStr) : [];
+  const eWeek=isSat ? await cloudFetch("expenses", weekISO, endISOStr) : [];
+  const sMonth=isMonthEnd ? await cloudFetch("sales", monthISO, endISOStr) : [];
+  const eMonth=isMonthEnd ? await cloudFetch("expenses", monthISO, endISOStr) : [];
+  const bMonth=isMonthEnd ? await cloudFetch("breakages", monthISO, endISOStr) : [];
+  const sum=(arr,f)=>arr.reduce((a,x)=>a+(f(x)||0),0);
+  const salesD=sum(sDay,x=>x.total_cents);
+  const expD=sum(eDay,x=>x.amount_cents);
+  const brkD=sum(bDay,x=>x.cost_cents);
+  function block(title, sales, exp, brk, count){
+    const prof=sales-exp-brk;
+    return title+"\n--------------------------------\n| Sales         | "+fmtC(sales).padEnd(10)+"|\n| No. Sales     | "+String(count).padEnd(10)+"|\n| Expenses      | "+fmtC(exp).padEnd(10)+"|\n| Breakages     | "+fmtC(brk).padEnd(10)+"|\n| Profit        | "+fmtC(prof).padEnd(10)+"|\n--------------------------------";
+  }
+  let msg="```\nTAN TECIE - "+SHOP.loc+"\nREPORT - "+dateStr+"\nTo: "+OWNER_NAME+"\n\n";
+  msg+=block("DAILY", salesD, expD, brkD, sDay.length);
+  if(isSat){
+    const salesW=sum(sWeek,x=>x.total_cents); const expW=sum(eWeek,x=>x.amount_cents);
+    msg+="\n\n"+block("WEEKLY (Mon-Sat)", salesW, expW, 0, sWeek.length);
+  }
+  if(isMonthEnd){
+    const salesM=sum(sMonth,x=>x.total_cents); const expM=sum(eMonth,x=>x.amount_cents); const brkM=sum(bMonth,x=>x.cost_cents);
+    msg+="\n\n"+block("MONTHLY", salesM, expM, brkM, sMonth.length);
+    if(bMonth.length){ msg+="\n\nBREAKAGES THIS MONTH:"; bMonth.slice(0,10).forEach(b=>{ msg+="\n- "+(b.item||"")+" x"+(b.qty||1)+" "+fmtC(b.cost_cents||0)+" ("+(b.reason||"")+")"; }); }
+  }
+  msg+="\n```";
+  window.open("https://wa.me/"+OWNER_WA+"?text="+encodeURIComponent(msg),"_blank");
+}
+
 async function addExpensePrompt(){
   const desc = prompt("Expense - what for? e.g. Transport");
   if(!desc) return;
@@ -209,7 +281,7 @@ sell(){return chips(['All',...CATS],cat,'cat')+`<input id="q" placeholder="Searc
 stock(){const l=P.filter(p=>stkCat==='All'||p.cat===stkCat);return chips(['All',...CATS],stkCat,'scat')+'<div class="col"><button class="btn" data-a="newp">+ New product</button></div>'+(l.map(p=>{const o=STK[p.id]||0;const low=p.track&&o<=p.low;return `<div class="card"><div class="row"><b>${esc(p.name)}${p.active?'':' (hidden)'}</b><span class="${low?'low':''}">${p.track?o+' in stock'+(low?' ⚠':''):'service'}</span></div><small>${esc(p.cat)} · Price ${money(p.price)} · Cost ${money(p.cost)}${p.track?' · Value '+money(Math.max(o,0)*p.cost):''}</small><div class="row" style="margin-top:8px;flex-wrap:wrap">${p.track?`<button class="btn s" data-a="sin" data-v="${p.id}">+ Stock in</button><button class="btn s" data-a="count" data-v="${p.id}">Count</button><button class="btn s" data-a="wo" data-v="${p.id}">Write-off</button>`:''}<button class="btn s" data-a="editp" data-v="${p.id}">Edit</button></div></div>`}).join('')||'<p>No products yet.</p>')},
 rep(){const d=repDay,mo=d.slice(0,7);const D=summarize(SALES.filter(s=>s.day===d)),Mo=summarize(SALES.filter(s=>s.day.startsWith(mo)));const dl=SALES.filter(s=>s.day===d).sort((a,b)=>b.ts-a.ts);const sv=P.reduce((s,p)=>p.track?s+Math.max(STK[p.id]||0,0)*p.cost:s,0);const low=P.filter(p=>p.track&&p.active&&(STK[p.id]||0)<=p.low);
 const isL=m=>m.qty<0&&(m.type==='loss'||m.type==='adjust');const ld=M.filter(m=>isL(m)&&dayKey(new Date(m.ts))===d),lm=M.filter(m=>isL(m)&&dayKey(new Date(m.ts)).startsWith(mo));return `<input type="date" id="rd" value="${d}">`+box('Day '+d,D,lossSum(M,d))+box('Month '+mo,Mo,lossSum(M,mo))+`<div class="card"><div class="row"><b>Stock value (at cost)</b><b>${money(sv)}</b></div></div>`+(low.length?`<div class="card"><b class="low">Low stock</b><br>${low.map(p=>esc(p.name)+' ('+(STK[p.id]||0)+')').join(', ')}</div>`:'')+(ld.length?`<h3>Losses on ${d}</h3>`+ld.map(lossRow).join(''):'')+(lm.length?`<details class="card"><summary><b>All losses this month (${lm.length})</b></summary><br>${lm.map(lossRow).join('')}</details>`:'')+`<h3>Sales on ${d}</h3>`+(dl.map(s=>`<div class="card"><div class="row"><b>${s.id}</b><span class="${s.status==='void'?'low':''}">${s.status==='void'?'VOID ':''}${money(s.total)}</span></div><small>${new Date(s.ts).toLocaleTimeString()} · ${s.items.map(i=>i.qty+' x '+esc(i.name)).join(', ')}</small><div class="row" style="margin-top:8px"><button class="btn s" data-a="view" data-v="${s.id}">Receipt</button>${s.status==='ok'?`<button class="btn s" data-a="void" data-v="${s.id}">Void</button>`:''}</div></div>`).join('')||'<p>No sales on this day.</p>')},
-more(){return `<div class="card"><b>TAN TECIE</b> — ${SHOP.loc}<br><small>${CATS.join(' | ')}</small></div><div class="card"><label>Receipt paper size</label><select id="paper"><option value="58" ${META.paper!=='80'?'selected':''}>58mm</option><option value="80" ${META.paper==='80'?'selected':''}>80mm</option></select></div><div class="col"><button class="btn g" data-a="endday">End Day (summary + backup)</button><button class="btn s" onclick="addExpensePrompt()">+ Add Expense</button><button class="btn s" onclick="addPurchasePrompt()">+ Add Purchase</button><button class="btn s" onclick="addCustomerPrompt()">+ Add Customer</button><button class="btn s" data-a="backup">Download backup now</button><button class="btn s" data-a="restorebtn">Restore from backup file</button><button class="btn s" data-a="chpin">Change PIN</button></div><input type="file" id="rf" accept=".json,application/json" style="display:none"><div class="card"><small>Last backup: ${META.lastBackup?new Date(META.lastBackup).toLocaleString():'never'}<br>Cloud sync: not set up yet (Phase 2)<br>Protected storage: ${META.persist?'yes':'not granted'}<br>Version 1.0</small></div>`}};
+more(){return `<div class="card"><b>TAN TECIE</b> — ${SHOP.loc}<br><small>${CATS.join(' | ')}</small></div><div class="card"><label>Receipt paper size</label><select id="paper"><option value="58" ${META.paper!=='80'?'selected':''}>58mm</option><option value="80" ${META.paper==='80'?'selected':''}>80mm</option></select></div><div class="col"><button class="btn g" data-a="endday">End Day (summary + backup)</button><button class="btn s" onclick="addExpensePrompt()">+ Add Expense</button><button class="btn s" onclick="addPurchasePrompt()">+ Add Purchase</button><button class="btn s" onclick="addCustomerPrompt()">+ Add Customer</button><button class="btn s" onclick="addBreakagePrompt()">+ Add Breakage</button><button class="btn g" onclick="sendOwnerReport()">Send Report to Owner (WhatsApp)</button><button class="btn s" data-a="backup">Download backup now</button><button class="btn s" data-a="restorebtn">Restore from backup file</button><button class="btn s" data-a="chpin">Change PIN</button></div><input type="file" id="rf" accept=".json,application/json" style="display:none"><div class="card"><small>Last backup: ${META.lastBackup?new Date(META.lastBackup).toLocaleString():'never'}<br>Cloud sync: not set up yet (Phase 2)<br>Protected storage: ${META.persist?'yes':'not granted'}<br>Version 1.0</small></div>`}};
 function render(){$('app').innerHTML=`<header><b>TAN TECIE</b><span>${SHOP.loc} · ${navigator.onLine?'Online':'Offline'}</span></header><div class="wrap">${views[tab]()}</div><div class="cartbar" id="cb"></div><nav>${(CURRENT_USER&&CURRENT_USER.role==='worker'?[['sell','Sell']]:[['sell','Sell'],['stock','Stock'],['rep','Reports'],['more','More']]).map(([k,l])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')}</nav>`;if(tab==='sell')updCart()}
 
 /* ---------- cart & checkout ---------- */
