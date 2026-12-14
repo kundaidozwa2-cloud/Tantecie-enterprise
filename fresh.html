@@ -156,7 +156,7 @@ async function addBreakagePrompt(){
   const now=Date.now();
   try{ const _lb=JSON.parse(localStorage.getItem("LOCAL_BREAKAGES")||"[]"); _lb.push({cost_cents:cents, item:item, qty:parseInt(q)||1, reason:reason, created_at:now, ts:now}); localStorage.setItem("LOCAL_BREAKAGES", JSON.stringify(_lb)); }catch(e){} await cloudPost("breakages",{id:"BRK-"+now, shop_code:SHOP.loc, item:item, qty:parseInt(q)||1, cost_cents:cents, reason:reason, created_at:now, updated_at:now});
 }
-async function sendOwnerReport(){
+async function sendOwnerReport(){ const _w=window.open('','_blank'); const _m=buildLocalReport(); if(!_m){ if(_w) _w.close(); return alert('Sunday - Closed'); } const _u='https://wa.me/'+OWNER_WA+'?text='+encodeURIComponent(_m); if(_w && !_w.closed){ _w.location.href=_u; } else { location.href=_u; } return; const _old=1; if(_old){
   const waWin=window.open("","_blank");
   const nowH=harareNow();
   const day=nowH.getDay();
@@ -232,11 +232,11 @@ function buildLocalReport(){
   function block(title, R){ return title+"\n--------------------------------\n| Sales         | "+fmtC(R.sales).padEnd(10)+"|\n| No. Sales     | "+String(R.n).padEnd(10)+"|\n| Expenses      | "+fmtC(R.exp).padEnd(10)+"|\n| Breakages     | "+fmtC(R.brk).padEnd(10)+"|\n| Profit        | "+fmtC(R.prof).padEnd(10)+"|\n--------------------------------"; }
   let msg="```\nTAN TECIE - "+SHOP.loc+"\nREPORT - "+dateStr+"\nTo: "+OWNER_NAME+"\n\n"+block("DAILY", D);
   if(isSat){
-    const sW=(typeof SALES!=="undefined"?SALES:[]).filter(s=>inWeek(s)); const eW=exps.filter(e=>inWeek(e)); const bW=brks.filter(b=>inWeek(b));
+    const sW=(typeof SALES!=="undefined"?SALES:[]).filter(s=>s.day && s.day>=mKey && s.day<=dKey); const eW=exps.filter(e=>inWeek(e)); const bW=brks.filter(b=>inWeek(b));
     msg+="\n\n"+block("WEEKLY (Mon-Sat)", sums(sW,eW,bW));
   }
   if(isMonthEnd){
-    const sM=(typeof SALES!=="undefined"?SALES:[]).filter(s=>inMonth(s,monthKey)); const eM=exps.filter(e=>inMonth(e,monthKey)); const bM=brks.filter(b=>inMonth(b,monthKey));
+    const sM=(typeof SALES!=="undefined"?SALES:[]).filter(s=>s.day && s.day.startsWith(monthKey)); const eM=exps.filter(e=>inMonth(e,monthKey)); const bM=brks.filter(b=>inMonth(b,monthKey));
     msg+="\n\n"+block("MONTHLY", sums(sM,eM,bM));
     if(bM.length){ msg+="\n\nBREAKAGES THIS MONTH:"; bM.slice(0,10).forEach(b=>{ msg+="\n- "+(b.item||"")+" x"+(b.qty||1)+" "+fmtC(b.cost_cents||0)+" ("+(b.reason||"")+")"; }); }
   }
