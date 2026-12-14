@@ -158,50 +158,8 @@ async function addBreakagePrompt(){
 }
 async function sendOwnerReport(){
   const waWin=window.open("","_blank");
-  const nowH=harareNow();
-  const day=nowH.getDay();
-  if(day===0){ if(waWin) waWin.close(); return alert("Sunday - Shop Closed. No report today."); }
-  const dateStr=nowH.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric"});
-  const todayISO=startISO(nowH);
-  const endISO=new Date(nowH); endISO.setHours(23,59,59,999);
-  const endISOStr=endISO.toISOString();
-  const monday=new Date(nowH); const diff=(day+6)%7; monday.setDate(nowH.getDate()-diff);
-  const weekISO=startISO(monday);
-  const monthStart=new Date(nowH.getFullYear(), nowH.getMonth(), 1);
-  const monthISO=startISO(monthStart);
-  const lastDay=new Date(nowH.getFullYear(), nowH.getMonth()+1, 0).getDate();
-  const isSat=day===6;
-  const isMonthEnd=nowH.getDate()===lastDay;
-  alert("Building report... fetching from cloud");
-  const [sDay,eDay,bDay]=await Promise.all([cloudFetch("sales", todayISO, endISOStr), cloudFetch("expenses", todayISO, endISOStr), cloudFetch("breakages", todayISO, endISOStr)]);
-  const sWeek=isSat ? await cloudFetch("sales", weekISO, endISOStr) : [];
-  const eWeek=isSat ? await cloudFetch("expenses", weekISO, endISOStr) : [];
-  const sMonth=isMonthEnd ? await cloudFetch("sales", monthISO, endISOStr) : [];
-  const eMonth=isMonthEnd ? await cloudFetch("expenses", monthISO, endISOStr) : [];
-  const bMonth=isMonthEnd ? await cloudFetch("breakages", monthISO, endISOStr) : [];
-  const sum=(arr,f)=>arr.reduce((a,x)=>a+(f(x)||0),0);
-  const salesD=sum(sDay,x=>getTotalCents(x));
-  const expD=sum(eDay,x=>x.amount_cents);
-  const brkD=sum(bDay,x=>x.cost_cents);
-  function block(title, sales, exp, brk, count){
-    const prof=sales-exp-brk;
-    return title+"\n--------------------------------\n| Sales         | "+fmtC(sales).padEnd(10)+"|\n| No. Sales     | "+String(count).padEnd(10)+"|\n| Expenses      | "+fmtC(exp).padEnd(10)+"|\n| Breakages     | "+fmtC(brk).padEnd(10)+"|\n| Profit        | "+fmtC(prof).padEnd(10)+"|\n--------------------------------";
-  }
-  let msg="```\nTAN TECIE - "+SHOP.loc+"\nREPORT - "+dateStr+"\nTo: "+OWNER_NAME+"\n\n";
-  msg+=block("DAILY", salesD, expD, brkD, sDay.length);
-  if(isSat){
-    const salesW=sum(sWeek,x=>getTotalCents(x)); const expW=sum(eWeek,x=>x.amount_cents);
-    msg+="\n\n"+block("WEEKLY (Mon-Sat)", salesW, expW, 0, sWeek.length);
-  }
-  if(isMonthEnd){
-    const salesM=sum(sMonth,x=>getTotalCents(x)); const expM=sum(eMonth,x=>x.amount_cents); const brkM=sum(bMonth,x=>x.cost_cents);
-    msg+="\n\n"+block("MONTHLY", salesM, expM, brkM, sMonth.length);
-    if(bMonth.length){ msg+="\n\nBREAKAGES THIS MONTH:"; bMonth.slice(0,10).forEach(b=>{ msg+="\n- "+(b.item||"")+" x"+(b.qty||1)+" "+fmtC(b.cost_cents||0)+" ("+(b.reason||"")+")"; }); }
-  }
-  msg+="\n```";
-  const waUrl="https://wa.me/"+OWNER_WA+"?text="+encodeURIComponent(msg); if(waWin && !waWin.closed){ waWin.location.href=waUrl; } else { location.href=waUrl; }
+  autoSendOwnerReport(waWin);
 }
-
 
 function getLocal(arrKey){ try{ return JSON.parse(localStorage.getItem(arrKey)||"[]"); }catch(e){ return []; } }
 function buildLocalReport(){
