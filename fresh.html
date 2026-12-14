@@ -240,6 +240,8 @@ function buildLocalReport(){
     msg+="\n\n"+block("MONTHLY", sums(sM,eM,bM));
     if(bM.length){ msg+="\n\nBREAKAGES THIS MONTH:"; bM.slice(0,10).forEach(b=>{ msg+="\n- "+(b.item||"")+" x"+(b.qty||1)+" "+fmtC(b.cost_cents||0)+" ("+(b.reason||"")+")"; }); }
   }
+  const lowItems=(typeof P!=="undefined"?P:[]).filter(pp=>pp.track && pp.active && ((typeof STK!=="undefined"?STK[pp.id]:0)||0) <= (pp.low!=null?pp.low:3));
+  if(lowItems.length){ msg+="\n\nLOW STOCK (your warning number):"; lowItems.forEach(pp=>{ const q=((typeof STK!=="undefined"?STK[pp.id]:0)||0); msg+="\n- "+pp.name+": "+q+" left (warn at "+(pp.low!=null?pp.low:3)+")"; }); } else { msg+="\n\nLOW STOCK: None - all good"; }
   msg+="\n```";
   return msg;
 }
