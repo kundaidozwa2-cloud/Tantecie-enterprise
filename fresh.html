@@ -232,11 +232,11 @@ function buildLocalReport(){
   function block(title, R){ return title+"\n--------------------------------\n| Sales         | "+fmtC(R.sales).padEnd(10)+"|\n| No. Sales     | "+String(R.n).padEnd(10)+"|\n| Expenses      | "+fmtC(R.exp).padEnd(10)+"|\n| Breakages     | "+fmtC(R.brk).padEnd(10)+"|\n| Profit        | "+fmtC(R.prof).padEnd(10)+"|\n--------------------------------"; }
   let msg="```\nTAN TECIE - "+SHOP.loc+"\nREPORT - "+dateStr+"\nTo: "+OWNER_NAME+"\n\n"+block("DAILY", D);
   if(isSat){
-    const sW=(typeof SALES!=="undefined"?SALES:[]).filter(s=>inWeek(s)); const eW=exps.filter(e=>inWeek(e)); const bW=brks.filter(b=>inWeek(b));
+    const sW=(typeof SALES!=="undefined"?SALES:[]).filter(s=>s.day && s.day>=mKey && s.day<=dKey); const eW=exps.filter(e=>inWeek(e)); const bW=brks.filter(b=>inWeek(b));
     msg+="\n\n"+block("WEEKLY (Mon-Sat)", sums(sW,eW,bW));
   }
   if(isMonthEnd){
-    const sM=(typeof SALES!=="undefined"?SALES:[]).filter(s=>inMonth(s,monthKey)); const eM=exps.filter(e=>inMonth(e,monthKey)); const bM=brks.filter(b=>inMonth(b,monthKey));
+    const sM=(typeof SALES!=="undefined"?SALES:[]).filter(s=>s.day && s.day.startsWith(monthKey)); const eM=exps.filter(e=>inMonth(e,monthKey)); const bM=brks.filter(b=>inMonth(b,monthKey));
     msg+="\n\n"+block("MONTHLY", sums(sM,eM,bM));
     if(bM.length){ msg+="\n\nBREAKAGES THIS MONTH:"; bM.slice(0,10).forEach(b=>{ msg+="\n- "+(b.item||"")+" x"+(b.qty||1)+" "+fmtC(b.cost_cents||0)+" ("+(b.reason||"")+")"; }); }
   }
@@ -405,7 +405,7 @@ const v={...s,status:'void',voidTs:Date.now(),voidReason:r.trim()};const mv=s.it
 try{await save([['sales',v],...mv.map(m=>['moves',m])])}catch(e){return toast('SAVE FAILED')}
 SALES[SALES.findIndex(x=>x.id===id)]=v;mv.forEach(m=>{M.push(m);STK[m.pid]=(STK[m.pid]||0)+m.qty});closeModal();render();toast('Sale voided')}
 async function backup(){const data={app:'tantecie',v:1,ts:Date.now(),products:P,moves:M,sales:SALES,days:DAYS};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const n=new Date();a.download='tantecie-backup-'+dayKey(n)+'-'+pad(n.getHours())+pad(n.getMinutes())+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);await setMeta('lastBackup',Date.now())}
-async function endday(){if(!confirm('End the day and save a backup?'))return; const _waWin=window.open('','_blank'); setTimeout(()=>autoSendOwnerReport(_waWin), 300);const d=dayKey(new Date());const r=summarize(SALES.filter(s=>s.day===d));const rec={day:d,closedTs:Date.now(),n:r.n,rev:r.rev,cost:r.cost,profit:r.profit,loss:lossSum(M,d),net:r.profit-lossSum(M,d)};
+async function endday(){ const _isDev=CURRENT_USER&&CURRENT_USER.role==='dev'; const _h=harareNow(); const _hk=_h.getFullYear()+'-'+String(_h.getMonth()+1).padStart(2,'0')+'-'+String(_h.getDate()).padStart(2,'0'); if(!_isDev && localStorage.getItem('ENDDAY_SENT_'+_hk)==='1'){ return alert('Report already sent today ('+_hk+'). Only 1 End Day per day.'); } if(!confirm('End the day and save a backup?'))return; if(!_isDev){ try{ localStorage.setItem('ENDDAY_SENT_'+_hk,'1'); }catch(e){} } const _waWin=window.open('','_blank'); setTimeout(()=>autoSendOwnerReport(_waWin), 300);const d=dayKey(new Date());const r=summarize(SALES.filter(s=>s.day===d));const rec={day:d,closedTs:Date.now(),n:r.n,rev:r.rev,cost:r.cost,profit:r.profit,loss:lossSum(M,d),net:r.profit-lossSum(M,d)};
 await save([['days',rec]]);DAYS=DAYS.filter(x=>x.day!==d).concat(rec);await backup();
 modal(`<h3>Day closed: ${d}</h3><div class="card">Sales: <b>${r.n}</b><br>Cash from sales today: <b>${money(r.rev)}</b>${Date.now()<unlockUntil?`<br>Net profit today: <b>${money(rec.net)}</b>`:''}${Object.keys(r.cats).sort().map(c=>`<br><small>${esc(c)}: ${money(r.cats[c].rev)}</small>`).join('')}</div><p>A backup file was saved to your phone (Downloads). Cloud upload will be automatic once Phase 2 is set up.</p><button class="btn" style="width:100%" data-a="close">OK</button>`);render()}
 async function restore(f){if(!await needPin())return;let d;try{d=JSON.parse(await f.text())}catch(e){return toast('Not a valid backup file')}
