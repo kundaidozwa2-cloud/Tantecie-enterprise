@@ -120,11 +120,30 @@ function fmtC(c){ return "$"+(c/100).toFixed(2); }
 function startISO(d){ const x=new Date(d); x.setHours(0,0,0,0); return x.toISOString(); }
 async function cloudFetch(table, fromISO, toISO){
   try{
-    const url=SUPABASE_URL+"/rest/v1/"+table+"?shop_code=eq."+SHOP.loc+"&created_at=gte."+encodeURIComponent(fromISO)+"&created_at=lte."+encodeURIComponent(toISO)+"&select=*";
+    const fromMs = new Date(fromISO).getTime();
+    const toMs = new Date(toISO).getTime();
+    const url=SUPABASE_URL+"/rest/v1/"+table+"?shop_code=eq."+SHOP.loc+"&select=*&limit=1000";
     const r=await fetch(url,{headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+SUPABASE_KEY}});
     if(!r.ok) return [];
-    return await r.json();
+    const all=await r.json();
+    return all.filter(x=>{
+      let ms = x.created_at;
+      if(typeof ms==='string') ms = Date.parse(ms);
+      if(typeof ms!=='number' || isNaN(ms)){
+        // fallback: sales use sale_ts / ts
+        if(x.sale_ts) ms = x.sale_ts;
+        else if(x.ts) ms = x.ts;
+        else return false;
+      }
+      return ms>=fromMs && ms<=toMs;
+    });
   }catch(e){ return []; }
+}
+function getTotalCents(x){
+  if(x.total_cents!=null) return x.total_cents;
+  if(x.total!=null) return Math.round(x.total*100);
+  if(x.amount_cents!=null) return x.amount_cents;
+  return 0;
 }
 async function addBreakagePrompt(){
   const item=prompt("Breakage - which item? e.g. Bread");
@@ -162,7 +181,7 @@ async function sendOwnerReport(){
   const eMonth=isMonthEnd ? await cloudFetch("expenses", monthISO, endISOStr) : [];
   const bMonth=isMonthEnd ? await cloudFetch("breakages", monthISO, endISOStr) : [];
   const sum=(arr,f)=>arr.reduce((a,x)=>a+(f(x)||0),0);
-  const salesD=sum(sDay,x=>x.total_cents);
+  const salesD=sum(sDay,x=>getTotalCents(x));
   const expD=sum(eDay,x=>x.amount_cents);
   const brkD=sum(bDay,x=>x.cost_cents);
   function block(title, sales, exp, brk, count){
@@ -172,11 +191,11 @@ async function sendOwnerReport(){
   let msg="```\nTAN TECIE - "+SHOP.loc+"\nREPORT - "+dateStr+"\nTo: "+OWNER_NAME+"\n\n";
   msg+=block("DAILY", salesD, expD, brkD, sDay.length);
   if(isSat){
-    const salesW=sum(sWeek,x=>x.total_cents); const expW=sum(eWeek,x=>x.amount_cents);
+    const salesW=sum(sWeek,x=>getTotalCents(x)); const expW=sum(eWeek,x=>x.amount_cents);
     msg+="\n\n"+block("WEEKLY (Mon-Sat)", salesW, expW, 0, sWeek.length);
   }
   if(isMonthEnd){
-    const salesM=sum(sMonth,x=>x.total_cents); const expM=sum(eMonth,x=>x.amount_cents); const brkM=sum(bMonth,x=>x.cost_cents);
+    const salesM=sum(sMonth,x=>getTotalCents(x)); const expM=sum(eMonth,x=>x.amount_cents); const brkM=sum(bMonth,x=>x.cost_cents);
     msg+="\n\n"+block("MONTHLY", salesM, expM, brkM, sMonth.length);
     if(bMonth.length){ msg+="\n\nBREAKAGES THIS MONTH:"; bMonth.slice(0,10).forEach(b=>{ msg+="\n- "+(b.item||"")+" x"+(b.qty||1)+" "+fmtC(b.cost_cents||0)+" ("+(b.reason||"")+")"; }); }
   }
