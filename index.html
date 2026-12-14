@@ -103,6 +103,43 @@ async function syncSaleToCloud(sale){
     flushSaleQueue();
   }catch(e){console.log("Queue error, sale still saved locally",e)}
 }
+
+async function cloudPost(table, body){
+  try{
+    const res = await fetch(SUPABASE_URL+"/rest/v1/"+table, {method:"POST", headers:{apikey:SUPABASE_KEY, Authorization:"Bearer "+SUPABASE_KEY, "Content-Type":"application/json", Prefer:"return=minimal"}, body:JSON.stringify(body)});
+    if(!res.ok){ alert(table+" sync FAILED: "+res.status+" "+(await res.text()).slice(0,200)); }
+    else { alert(table+" synced to cloud OK!"); }
+    return res.ok;
+  }catch(e){ alert(table+" offline, saved? "+e.message); return false; }
+}
+async function addExpensePrompt(){
+  const desc = prompt("Expense - what for? e.g. Transport");
+  if(!desc) return;
+  const amt = prompt("Amount in $ e.g. 5.50");
+  const cents = toCents(amt||"0");
+  if(cents==null) return alert("Bad amount");
+  const cat = prompt("Category: Transport / Rent / Airtime / Other")||"Other";
+  const now = Date.now();
+  await cloudPost("expenses", {id:"EXP-"+now, shop_code:SHOP.loc, description:desc, amount_cents:cents, category:cat, created_at:now, updated_at:now});
+}
+async function addPurchasePrompt(){
+  const sup = prompt("Supplier name?")||"";
+  if(!sup) return;
+  const total = prompt("Total cost in $ e.g. 20.00");
+  const cents = toCents(total||"0");
+  if(cents==null) return alert("Bad total");
+  const items = prompt("What items? e.g. 10x Soap")||"";
+  const now = Date.now();
+  await cloudPost("purchases", {id:"PUR-"+now, shop_code:SHOP.loc, supplier:sup, total_cents:cents, items:items, created_at:now, updated_at:now});
+}
+async function addCustomerPrompt(){
+  const nm = prompt("Customer name?");
+  if(!nm) return;
+  const ph = prompt("Customer phone?")||"";
+  const now = Date.now();
+  await cloudPost("customers", {id:"CUS-"+now, shop_code:SHOP.loc, name:nm, phone:ph, balance_cents:0, updated_at:now});
+}
+
 setInterval(()=>{flushSaleQueue();flushProductQueue();},30000);
 window.addEventListener("online",()=>{flushSaleQueue();flushProductQueue();});
 window.addEventListener("load",()=>{updateQueueBadge();flushSaleQueue();flushProductQueue(); if(location.search.includes("syncall")){ setTimeout(syncAllProductsToCloud, 2000); } setTimeout(()=>{ try{ const d=document.createElement("div"); d.style="display:none;display:none;position:fixed;top:0;left:0;right:0;z-index:99999;background:red;color:white;font-size:22px;padding:20px;text-align:center"; d.textContent="DEBUG: Products in this App = "+(typeof P!=="undefined"?P.length:"P UNDEFINED"); document.body.appendChild(d); if(typeof P!=="undefined" && P.length>0) syncAllProductsToCloud(); }catch(e){ const d2=document.createElement("div"); d2.textContent="DEBUG ERROR: "+e.message; d2.style="display:none;display:none;position:fixed;top:0;left:0;right:0;z-index:99999;background:orange;color:black;padding:20px"; document.body.appendChild(d2); } }, 5000);});
@@ -172,7 +209,7 @@ sell(){return chips(['All',...CATS],cat,'cat')+`<input id="q" placeholder="Searc
 stock(){const l=P.filter(p=>stkCat==='All'||p.cat===stkCat);return chips(['All',...CATS],stkCat,'scat')+'<div class="col"><button class="btn" data-a="newp">+ New product</button></div>'+(l.map(p=>{const o=STK[p.id]||0;const low=p.track&&o<=p.low;return `<div class="card"><div class="row"><b>${esc(p.name)}${p.active?'':' (hidden)'}</b><span class="${low?'low':''}">${p.track?o+' in stock'+(low?' ⚠':''):'service'}</span></div><small>${esc(p.cat)} · Price ${money(p.price)} · Cost ${money(p.cost)}${p.track?' · Value '+money(Math.max(o,0)*p.cost):''}</small><div class="row" style="margin-top:8px;flex-wrap:wrap">${p.track?`<button class="btn s" data-a="sin" data-v="${p.id}">+ Stock in</button><button class="btn s" data-a="count" data-v="${p.id}">Count</button><button class="btn s" data-a="wo" data-v="${p.id}">Write-off</button>`:''}<button class="btn s" data-a="editp" data-v="${p.id}">Edit</button></div></div>`}).join('')||'<p>No products yet.</p>')},
 rep(){const d=repDay,mo=d.slice(0,7);const D=summarize(SALES.filter(s=>s.day===d)),Mo=summarize(SALES.filter(s=>s.day.startsWith(mo)));const dl=SALES.filter(s=>s.day===d).sort((a,b)=>b.ts-a.ts);const sv=P.reduce((s,p)=>p.track?s+Math.max(STK[p.id]||0,0)*p.cost:s,0);const low=P.filter(p=>p.track&&p.active&&(STK[p.id]||0)<=p.low);
 const isL=m=>m.qty<0&&(m.type==='loss'||m.type==='adjust');const ld=M.filter(m=>isL(m)&&dayKey(new Date(m.ts))===d),lm=M.filter(m=>isL(m)&&dayKey(new Date(m.ts)).startsWith(mo));return `<input type="date" id="rd" value="${d}">`+box('Day '+d,D,lossSum(M,d))+box('Month '+mo,Mo,lossSum(M,mo))+`<div class="card"><div class="row"><b>Stock value (at cost)</b><b>${money(sv)}</b></div></div>`+(low.length?`<div class="card"><b class="low">Low stock</b><br>${low.map(p=>esc(p.name)+' ('+(STK[p.id]||0)+')').join(', ')}</div>`:'')+(ld.length?`<h3>Losses on ${d}</h3>`+ld.map(lossRow).join(''):'')+(lm.length?`<details class="card"><summary><b>All losses this month (${lm.length})</b></summary><br>${lm.map(lossRow).join('')}</details>`:'')+`<h3>Sales on ${d}</h3>`+(dl.map(s=>`<div class="card"><div class="row"><b>${s.id}</b><span class="${s.status==='void'?'low':''}">${s.status==='void'?'VOID ':''}${money(s.total)}</span></div><small>${new Date(s.ts).toLocaleTimeString()} · ${s.items.map(i=>i.qty+' x '+esc(i.name)).join(', ')}</small><div class="row" style="margin-top:8px"><button class="btn s" data-a="view" data-v="${s.id}">Receipt</button>${s.status==='ok'?`<button class="btn s" data-a="void" data-v="${s.id}">Void</button>`:''}</div></div>`).join('')||'<p>No sales on this day.</p>')},
-more(){return `<div class="card"><b>TAN TECIE</b> — ${SHOP.loc}<br><small>${CATS.join(' | ')}</small></div><div class="card"><label>Receipt paper size</label><select id="paper"><option value="58" ${META.paper!=='80'?'selected':''}>58mm</option><option value="80" ${META.paper==='80'?'selected':''}>80mm</option></select></div><div class="col"><button class="btn g" data-a="endday">End Day (summary + backup)</button><button class="btn s" data-a="backup">Download backup now</button><button class="btn s" data-a="restorebtn">Restore from backup file</button><button class="btn s" data-a="chpin">Change PIN</button></div><input type="file" id="rf" accept=".json,application/json" style="display:none"><div class="card"><small>Last backup: ${META.lastBackup?new Date(META.lastBackup).toLocaleString():'never'}<br>Cloud sync: not set up yet (Phase 2)<br>Protected storage: ${META.persist?'yes':'not granted'}<br>Version 1.0</small></div>`}};
+more(){return `<div class="card"><b>TAN TECIE</b> — ${SHOP.loc}<br><small>${CATS.join(' | ')}</small></div><div class="card"><label>Receipt paper size</label><select id="paper"><option value="58" ${META.paper!=='80'?'selected':''}>58mm</option><option value="80" ${META.paper==='80'?'selected':''}>80mm</option></select></div><div class="col"><button class="btn g" data-a="endday">End Day (summary + backup)</button><button class="btn s" onclick="addExpensePrompt()">+ Add Expense</button><button class="btn s" onclick="addPurchasePrompt()">+ Add Purchase</button><button class="btn s" onclick="addCustomerPrompt()">+ Add Customer</button><button class="btn s" data-a="backup">Download backup now</button><button class="btn s" data-a="restorebtn">Restore from backup file</button><button class="btn s" data-a="chpin">Change PIN</button></div><input type="file" id="rf" accept=".json,application/json" style="display:none"><div class="card"><small>Last backup: ${META.lastBackup?new Date(META.lastBackup).toLocaleString():'never'}<br>Cloud sync: not set up yet (Phase 2)<br>Protected storage: ${META.persist?'yes':'not granted'}<br>Version 1.0</small></div>`}};
 function render(){$('app').innerHTML=`<header><b>TAN TECIE</b><span>${SHOP.loc} · ${navigator.onLine?'Online':'Offline'}</span></header><div class="wrap">${views[tab]()}</div><div class="cartbar" id="cb"></div><nav>${(CURRENT_USER&&CURRENT_USER.role==='worker'?[['sell','Sell']]:[['sell','Sell'],['stock','Stock'],['rep','Reports'],['more','More']]).map(([k,l])=>`<button data-a="tab" data-v="${k}" class="${tab===k?'on':''}">${l}</button>`).join('')}</nav>`;if(tab==='sell')updCart()}
 
 /* ---------- cart & checkout ---------- */
