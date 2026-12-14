@@ -141,7 +141,7 @@ async function cloudFetch(table, fromISO, toISO){
 }
 function getTotalCents(x){
   if(x.total_cents!=null) return x.total_cents;
-  if(x.total!=null) return Math.round(x.total*100);
+  if(x.total!=null) return x.total;
   if(x.amount_cents!=null) return x.amount_cents;
   return 0;
 }
@@ -218,7 +218,7 @@ function buildLocalReport(){
   const exps=getLocal("LOCAL_EXPENSES"); const brks=getLocal("LOCAL_BREAKAGES");
   function sums(salesList, expList, brkList){
     let sales=0, exp=0, brk=0;
-    salesList.forEach(s=>{ sales += (s.total_cents!=null? s.total_cents : Math.round((s.total||0)*100)); });
+    salesList.forEach(s=>{ sales += (s.total_cents!=null? s.total_cents : (s.total||0)); });
     expList.forEach(e=>{ exp += (e.amount_cents||0); });
     brkList.forEach(b=>{ brk += (b.cost_cents||0); });
     return {sales, exp, brk, n:salesList.length, prof:sales-exp-brk};
