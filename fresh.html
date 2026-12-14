@@ -276,4 +276,36 @@ act.loginas = doLogin;
 if(!META.pin)await setupPin();
 if(navigator.storage&&navigator.storage.persist){try{await setMeta('persist',await navigator.storage.persist())}catch(e){}}
 }catch(e){document.body.innerHTML='<h2>Startup error</h2><p>'+esc(e.message)+'</p>'}})();
-</script></body></html>
+</script>
+<style>
+/* TOAST FIX - turns big banners into small popups */
+.debug-toast, .sync-toast {
+  position: fixed !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  width: auto !important;
+  max-width: 90% !important;
+  height: auto !important;
+  padding: 8px 14px !important;
+  font-size: 13px !important;
+  border-radius: 20px !important;
+  z-index: 9999 !important;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3) !important;
+  text-align: center !important;
+}
+.debug-toast { top: 12px !important; bottom: auto !important; }
+.sync-toast { bottom: 12px !important; top: auto !important; }
+</style>
+<script>
+setTimeout(()=>{
+  document.body.innerHTML.split('DEBUG:').length;
+  [...document.querySelectorAll('div,header,footer,p,span')].forEach(el=>{
+    if(el.children.length===0 || el.textContent.includes('DEBUG:')){
+      if(el.textContent.includes('DEBUG:')){ el.classList.add('debug-toast'); setTimeout(()=>el.remove(), 3000); }
+      if(el.textContent.includes('SYNC DONE')){ el.classList.add('sync-toast'); setTimeout(()=>el.remove(), 3000); }
+    }
+  });
+}, 500);
+</script>
+
+</body></html>
